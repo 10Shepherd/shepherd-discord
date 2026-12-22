@@ -29,7 +29,7 @@ This is a remake of [Badger_Discord_API](https://github.com/JaredScar/Badger_Dis
 - **`shepherd check`** health check. It tests, in one go: the bot token, access to each guild, the bot's permissions and role position, the log webhook, the `add_ace` lines, and (when shepherd-queue runs) the queue's webhooks, database and settings.
 - **`shepherd reload`** reloads `config.lua` without restarting the resource, and tells you which changes still need a restart.
 - **Discord status.** `GetDiscordStatus()` tells other scripts whether Discord is answering; shepherd-queue uses it to alert staff during an outage.
-- **Role-change event.** `shepherd-discord:rolesChanged` tells your other scripts when a player's Discord roles change, with the roles added and removed.
+- **Role-change event.** `shepherd-discord:rolesChanged` tells your other scripts when a player's Discord roles change, with the roles added and removed. shepherd-queue uses it to remove players given a blocked role and to keep its department counts current.
 - **`discordinfo <id>`** staff command. Shows a player's Discord account, nickname, join date, boost status, roles and current ACE groups, read fresh from Discord. Handy when someone says their permissions are wrong.
 - **Translations.** Player-facing text comes in English, German, French and Spanish, and you can add your own language.
 - **Update notice** (optional, on by default). At start it asks GitHub once whether a newer release exists and logs a line if so.
