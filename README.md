@@ -1,0 +1,284 @@
+# shepherd-discord
+
+Server-side Discord integration for FiveM: a cached, rate-limit-aware Discord REST API for other resources, plus optional Discord role → ACE group sync.
+
+This is a remake of [Badger_Discord_API](https://github.com/JaredScar/Badger_Discord_API) and [DiscordAcePerms](https://github.com/JaredScar/DiscordAcePerms) by JaredScar, merged into one resource. It is an independent rewrite. It is **not** official, and it is not endorsed by or affiliated with the original author. See [Credits and license](#credits-and-license).
+
+## Features
+
+- **Discord lookups** for a player's roles, nickname, username and avatar, and for a guild's name, description, icon, splash, member count, online count and role list.
+- **Role resolution.** A role can be given as an ID, a configured alias or an exact role name. Duplicate role names resolve deterministically: the role highest in the hierarchy wins.
+- **Member changes**: set the nickname, add, remove or replace roles, and move or disconnect from voice. Each one can carry an audit-log reason. Each returns `true` or `false`.
+- **Multiguild.** You can address extra guilds by name. `GetDiscordRoles(src)` can merge roles from every configured guild.
+- **A built-in HTTP client.** It uses Discord API v10 and has a per-request timeout. It tracks per-route and global rate limits from Discord's headers and from `retry_after`, and retries 429, 5xx and network errors a bounded number of times. Callers yield (`Citizen.Await`); nothing busy-waits.
+- **Caching.**
+  - Member, user, guild and role-list data have TTL caches. A "not a member" result is cached too, but outages are not.
+  - Concurrent identical lookups share one request.
+  - The caches are swept every minute.
+- **ACE permission sync** (optional). This replaces DiscordAcePerms.
+  - It grants mapped groups to `identifier.discord:<id>` when a player connects, on `/refreshPerms`, and **live while they play**: a background refresh re-checks online players every few minutes, so role changes in Discord apply without reconnecting.
+  - It revokes groups the player no longer qualifies for. The original only ever added groups.
+  - It never revokes anything because of a transient Discord failure.
+  - It revokes grants when the last session for that Discord ID leaves, on a periodic sweep of abandoned connections, and when the resource stops.
+- **"Join our Discord" card** (optional). Players who aren't in the guild see a card with a Play button.
+- **Welcome splash card** (optional). It shows while players connect.
+- **Server only.** The manifest declares `server_only 'yes'`. There is no client script and no net event, so nothing can be spoofed from a client.
+
+## Requirements and supported versions
+
+- **FXServer**: a current FiveM server artifact. These resources use `fx_version 'cerulean'` (the current FXv2 version per the FiveM manifest docs) and the Lua 5.4 runtime. Lua 5.4 is the only Lua runtime on current FXServer, so `lua54 'yes'` is not needed. They rely on `exports(name, fn)`, `server_only`, deferrals and the server events `playerConnecting`, `playerJoining`, `playerDropped` and `onResourceStop`. They have been tested on a live FXServer as well as with the offline test suite (see [Testing](#testing)). No exact minimum artifact number has been verified.
+- **Discord**: REST API **v10**.
+- **Dependencies**: none. Players need the Discord desktop app running when they start FiveM, so that FiveM provides a `discord:` identifier.
+
+## Installation
+
+1. Copy the `shepherd-discord` folder into your server's `resources` directory. The folder name must stay `shepherd-discord`, because other resources call `exports['shepherd-discord']`.
+2. Create the bot (see [Discord setup](#discord-setup)).
+3. Add the following to `server.cfg`. You can also put it in a separate `secrets.cfg` that you `exec` from `server.cfg` and never commit.
+
+   ```cfg
+   set shepherd_discord_token "YOUR_BOT_TOKEN"
+   ensure shepherd-discord
+   ```
+
+   Use `set`. **Do not use `setr`**, which replicates the value to clients, **or `sets`**, which publishes it in server info.
+4. If you enable ACE sync, let the resource run the principal commands:
+
+   ```cfg
+   add_ace resource.shepherd-discord command.add_principal allow
+   add_ace resource.shepherd-discord command.remove_principal allow
+   ```
+5. Edit `config.lua`. At minimum, set `GuildId`.
+
+## Discord setup
+
+1. Create an application at <https://discord.com/developers/applications>, add a **Bot** and copy its token into the convar above. If the token leaks, reset it there.
+2. Invite the bot to your guild with the permissions you need:
+   - Reading roles, names and guild info needs no extra permission beyond being in the guild.
+   - `AddRole`, `RemoveRole` and `SetRoles` need **Manage Roles**. The bot's highest role must be above every role it assigns, and above the member it edits.
+   - `SetNickname` needs **Manage Nicknames**, and the bot's role must be above the member's. Nobody can change the server owner's nickname.
+   - `ChangeDiscordVoice` needs **Move Members**, and the bot must be able to connect to the target channel.
+3. Turn on Developer Mode in Discord (User Settings → Advanced) so you can **Copy ID** on servers, roles and channels.
+4. Privileged gateway intents should not be needed: this resource makes only single-member REST lookups and never connects to the gateway. This has not been verified against a live bot, though. If member lookups fail with HTTP 403 while the guild lookup at startup succeeds, enable **Server Members Intent** on the bot page.
+
+On startup the console prints `connected to guild <name> (<id>)` for every configured guild.
+
+## Configuration
+
+Everything is in `config.lua`. The resource validates it when it starts:
+
+- Invalid values are logged and clamped or ignored.
+- Fatal problems (no `GuildId`, no token) disable the Discord features, and the console says why.
+- A key from the original resources produces a warning that names its replacement.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `GuildId` | `''` | Primary guild ID (**required**). |
+| `Multiguild` | `false` | Merge roles from all guilds when `GetDiscordRoles` is called without a guild. |
+| `Guilds` | `{}` | `name = 'guildId'` for extra guilds. |
+| `RoleAliases` | `{}` | `Alias = 'roleId'`, usable anywhere a role is accepted. |
+| `Debug` | `false` | Extra logging. |
+| `Cache.MemberSeconds` / `UserSeconds` / `GuildSeconds` / `RoleListSeconds` | 60 / 300 / 60 / 300 | Cache lifetimes. `0` disables that cache. |
+| `Http.TimeoutSeconds` | `10` | Per-request timeout. |
+| `Http.MaxRetries` | `2` | Retries for 429, 5xx and network errors. |
+| `Http.MaxRateLimitWaitSeconds` | `10` | If Discord asks for a longer wait, fail fast instead of blocking the caller. |
+| `Splash.*` | disabled | Welcome card: `Enabled`, `Seconds` (1–12), `HeaderImage`, `Title`, `Heading`, `Subheading`, `DiscordLink`, `WebsiteLink`. |
+| `AcePerms.Enabled` | `false` | Turn on role → group sync. |
+| `AcePerms.Mappings` | `{}` | `{ role = 'roleId' or 'Alias' or 'Role Name', group = 'group.x' }`. The original tuple form `{ roleId, 'group.x' }` is also accepted. |
+| `AcePerms.LogChanges` | `true` | Print every grant and revoke. |
+| `AcePerms.SyncOnConnect` | `true` | Sync during `playerConnecting`. |
+| `AcePerms.RefreshCommand` | enabled, `refreshPerms`, 600 s | Player self-refresh command and its cooldown. |
+| `AcePerms.AutoRefresh` | enabled, 300 s, notify | Live updates. `Enabled`, `IntervalSeconds` (minimum 60), `NotifyPlayer` (chat message when their groups change). |
+| `AcePerms.AfterSyncEvents` | `{ 'vMenu:RequestPermissions' }` | Local server events triggered with the player's server ID after each successful sync. |
+| `AcePerms.NotInGuild` | `card` | `Action = 'card'` or `'allow'`. `RemindOncePerSession`, `CardTimeoutSeconds`, `ServerName`, `DiscordLink`, `WebsiteLink`. |
+
+Group names may only contain `A-Z a-z 0-9 _ . -`. They are placed in console commands, and anything else is rejected.
+
+Example:
+
+```lua
+Config.GuildId = '111111111111111111'
+Config.RoleAliases = { Staff = '222222222222222222' }
+Config.AcePerms.Enabled = true
+Config.AcePerms.Mappings = {
+    { role = '333333333333333333', group = 'group.member' },
+    { role = 'Staff', group = 'group.moderator' },
+    { role = 'Server Owner', group = 'group.owner' }, -- exact Discord role name
+}
+```
+
+## Public interface
+
+All exports are **server-side**. They **yield**, so call them from a thread: event handlers, commands and `CreateThread` all qualify. `src` is a player's server ID, and that includes the temporary ID during `playerConnecting`. The Discord ID always comes from FiveM's verified identifiers for that player. Role, guild and channel IDs are **strings**.
+
+The optional `guild` argument is a name from `Config.Guilds` or a configured guild ID. It defaults to the primary guild. Unknown guilds return `nil`/`false`; they never fall back silently.
+
+| Export | Returns |
+| --- | --- |
+| `GetDiscordRoles(src, guild?)` | Array of role ID strings, or `nil` (no Discord, not a member, or Discord unavailable). |
+| `GetDiscordRolesResult(src, guild?)` | `{ ok = true, roles = {...}, discordId }` or `{ ok = false, reason }`. `reason` is `no_discord`, `not_member`, `unknown_guild`, `unavailable`, `rate_limited`, `unauthorized`, `forbidden` or `not_configured`. |
+| `GetRoleIdFromRoleName(name, guild?)` | Role ID string, or `nil`. |
+| `FetchRoleID(role, guild?)` | Resolves an ID, alias or role name: given guild first, then the primary guild. |
+| `CheckEqual(role1, role2, guild?)` | `true` if both resolve to the same role. |
+| `GetDiscordName(src)` | `username`, or `username#1234` for legacy accounts. |
+| `GetDiscordNickname(src, guild?)` | Guild nickname, or `nil`. |
+| `GetDiscordAvatar(src)` | CDN URL (`.gif` when animated), or `nil`. |
+| `GetGuildName` / `GetGuildDescription` / `GetGuildIcon` / `GetGuildSplash` / `GetGuildMemberCount` / `GetGuildOnlineMemberCount` `(guild?)` | Value, or `nil`. |
+| `GetGuildRoleList(guild?)` | `{ [roleName] = roleId }`, or `nil`. |
+| `SetNickname(src, nickname?, reason?, guild?)` | `boolean`. `nil` or `''` resets the nickname. Maximum 32 characters. |
+| `AddRole(src, role, reason?, guild?)` / `RemoveRole(...)` | `boolean`. `role` may be an ID, alias or name. |
+| `SetRoles(src, roles, reason?, guild?)` | `boolean`. Replaces all roles. All-or-nothing: an unknown role aborts the whole call. |
+| `ChangeDiscordVoice(src, channelId?, reason?, guild?)` | `boolean`. `nil` disconnects the member from voice. |
+| `RefreshPermissions(src)` | Re-syncs one online player's groups now. Returns `true` on success, `false` if ACE sync is off, the player is unknown, or Discord is unreachable. |
+| `ClearCache(discordId)` | Forgets cached member and user data for one Discord user. |
+| `ResetCaches()` | Clears every cache. |
+
+Commands:
+
+- `/refreshPerms`, when ACE sync is enabled; the name is configurable. A player refreshes their own groups, subject to the cooldown. From the server console, use `refreshPerms <serverId>`.
+
+Events:
+
+- The resource registers **no net events**.
+- After a successful ACE sync it triggers each event in `AcePerms.AfterSyncEvents` locally, with the player's server ID. By default that is `vMenu:RequestPermissions`.
+
+### Usage examples
+
+```lua
+local discord = exports['shepherd-discord']
+
+RegisterCommand('whoami', function(src)
+    local result = discord:GetDiscordRolesResult(src)
+    if not result.ok then
+        print(('no roles for %d: %s'):format(src, result.reason))
+        return
+    end
+    print(('%s has %d roles'):format(discord:GetDiscordName(src), #result.roles))
+    if discord:CheckEqual('Staff', result.roles[1]) then
+        print('first role is Staff')
+    end
+end, false)
+
+AddEventHandler('myjob:promoted', function(src)
+    if not discord:AddRole(src, 'Police', 'Promoted in game') then
+        print('could not add role; check bot permissions and role hierarchy')
+    end
+end)
+```
+
+## Live permission updates
+
+With `AcePerms.AutoRefresh.Enabled` (the default), the resource re-reads every online player's Discord roles every `IntervalSeconds`, spaced one second apart, and applies the difference immediately:
+
+- Groups for newly gained roles are added with `add_principal`, and groups for removed roles are taken away with `remove_principal`. ACE checks see the change at once.
+- The `AfterSyncEvents` (by default `vMenu:RequestPermissions`) fire, and the player gets a chat message, **only when their groups actually changed**. A quiet cycle is invisible.
+- If Discord is unreachable during a cycle, nothing is revoked; the next cycle tries again.
+
+Ways to make a change apply sooner than the interval:
+
+- The player runs `/refreshPerms`.
+- An admin runs `refreshPerms <serverId>` in the server console.
+- Another resource calls `exports['shepherd-discord']:RefreshPermissions(src)`, for example a Discord bot integration reacting to a role change.
+
+Cost: one Discord request per online player per interval. At 300 seconds that's well under Discord's limits even on a full server. Don't go below 60 seconds.
+
+Instant push updates would need a permanent Discord gateway (websocket) connection, which the FiveM Lua runtime doesn't provide, so polling is used.
+
+## Security notes
+
+- The bot token is read only from the `shepherd_discord_token` convar.
+  - It is never written to `config.lua`. A token found in `config.lua` is ignored, with a warning.
+  - It is never sent anywhere but `discord.com`.
+  - Log output is scrubbed of it.
+- The resource is server-only and has no client code or net events. Identity always comes from FiveM's identifiers for the given server ID.
+- Exports are callable by any server resource you run, and that includes the role- and nickname-changing ones. Only install resources you trust.
+- ACE group names are validated before they reach `ExecuteCommand`, and Discord IDs are digit-only.
+- Adaptive cards are built with `json.encode`, and only `http(s)` links are included, so configured text cannot break or inject card JSON.
+- The upstream version checker, which made a request to GitHub on every start, and the promotional chat and console messages have been removed.
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| `no bot token` at startup | Add `set shepherd_discord_token "..."` before `ensure shepherd-discord`. |
+| `HTTP 401` | Wrong or reset token. |
+| `could not read guild ...` | Wrong `GuildId`, or the bot was not invited to that server. |
+| `HTTP 403` when changing roles or nicknames | Missing permission, or the bot's role is not above the target role or member. |
+| Everyone gets `no_discord` | Players must have the Discord desktop app open before launching FiveM. |
+| Groups not applied | Add the two `add_ace resource.shepherd-discord command.*_principal allow` lines. Check that the mapping roles resolve: an unresolvable role is logged once. |
+| `role "X" could not be resolved` | The role name must match exactly (case-sensitive), or use the role ID. |
+| Exports return `nil` immediately | The resource is misconfigured (see the console), or `shepherd-discord` isn't started. |
+| `attempt to yield across a C-call boundary` | You called an export outside a thread. Wrap it in `CreateThread`. |
+
+## Testing
+
+Automated tests live in the repository's `tests/` folder. See the root README for how to run them. They cover the pure modules, the HTTP client (rate limits, timeouts, retries), every export against a fake Discord API, and the ACE grant/revoke lifecycle including live background refresh, inside a simulated FXServer runtime.
+
+Manual test on a real server:
+
+1. Start the server and confirm `connected to guild ...` in the console.
+2. In the server console run `refreshPerms <id>` for an online player with a mapped role. Confirm `granted group.x`, then check with `test_ace identifier.discord:<id> <some ace>`.
+3. Remove the role in Discord and run `/refreshPerms` in game. Confirm `revoked group.x`.
+4. Disconnect, and confirm the revoke in the console.
+5. Connect with an account that isn't in the guild, and confirm the card appears and Play continues.
+
+## Migrating from Badger_Discord_API / DiscordAcePerms
+
+1. Stop and remove `Badger_Discord_API` and `DiscordAcePerms`.
+2. Install `shepherd-discord` as above. Move the token to the convar.
+3. In every resource that used the old API, replace `exports.Badger_Discord_API:` or `exports['Badger_Discord_API']:` with `exports['shepherd-discord']:`. **No alias under the old name is provided.**
+4. Rename the `add_ace resource.DiscordAcePerms ...` lines to `resource.shepherd-discord`.
+5. Review the behaviour changes below.
+
+### Export mapping
+
+| Old (`Badger_Discord_API`) | New (`shepherd-discord`) | Change |
+| --- | --- | --- |
+| `GetDiscordRoles` | `GetDiscordRoles` | Returns `nil` instead of `false` on failure. Code that checks `roles == false` must use `not roles`. |
+| `GetRoleIdFromRoleName`, `FetchRoleID` | same | Return role IDs as **strings**, not numbers. |
+| `CheckEqual` | same | Compares normalised string IDs. An unresolvable role is never equal. |
+| `GetDiscordName`, `GetDiscordNickname`, `GetDiscordAvatar` | same | Avatar uses `.gif` only for animated (`a_`) hashes. |
+| `GetGuildIcon`, `GetGuildName`, `GetGuildDescription`, `GetGuildMemberCount`, `GetGuildOnlineMemberCount`, `GetGuildRoleList` | same | Icon URLs now use the requested guild's ID instead of always the primary guild. |
+| `GetGuildSplash` | same | Fixed: it built the URL from the *icon* hash. It now uses the splash hash, and returns `nil` when there is no splash. |
+| `SetNickname`, `SetRoles`, `AddRole`, `RemoveRole`, `ChangeDiscordVoice` | same | Return `boolean`. Accept an optional 4th `guild` argument. Roles may be names or aliases. `AddRole`/`RemoveRole` use Discord's single-role endpoints instead of read-modify-write, which also fixes roles from other guilds being written into the primary guild in multiguild setups. |
+| `ClearCache`, `ResetCaches` | same | — |
+| `GetDiscordEmail`, `IsDiscordEmailVerified` | **removed** | Discord only returns `email`/`verified` with a user's OAuth2 `email` scope, never to a bot token. These could not return real data. |
+| — | `GetDiscordRolesResult` | New. Tells "not in guild" apart from "Discord unavailable"; shepherd-queue uses it. |
+| Unknown `guild` name | — | Now returns `nil` instead of silently using the primary guild. |
+
+### Events and commands
+
+| Old | New |
+| --- | --- |
+| `Badger_Discord_API:PlayerLoaded` (client → server) | **Removed**, along with the client script. It only printed credit and advertising chat messages. |
+| `/refreshPerms` | Same default name (configurable). The console form `refreshPerms <id>` is new. Lost roles are now revoked. |
+| `vMenu:RequestPermissions` triggered after sync | Still triggered by default; configurable via `AcePerms.AfterSyncEvents`. |
+
+### Config mapping
+
+| Old | New |
+| --- | --- |
+| `Config.Bot_Token` | `set shepherd_discord_token "..."` in `server.cfg` |
+| `Config.Guild_ID`, `Multiguild`, `Guilds` | `GuildId`, `Multiguild`, `Guilds` |
+| `Config.RoleList` | `RoleAliases` |
+| `DebugScript` | `Debug` |
+| `CacheDiscordRoles`, `CacheDiscordRolesTime` | `Cache.MemberSeconds` (`0` = off) |
+| `Config.Splash` (`Header_IMG`, `Wait`, `Heading1`, `Heading2`, `Discord_Link`, `Website_Link`) | `Splash` (`HeaderImage`, `Seconds`, `Heading`, `Subheading`, `DiscordLink`, `WebsiteLink`). Now **disabled by default**. |
+| DiscordAcePerms `roleList = { {id, 'group'} }` | `AcePerms.Mappings`. The tuple form still works. |
+| `Allow_Refresh_Command`, `Refresh_Throttle` | `AcePerms.RefreshCommand.Enabled`, `.CooldownSeconds` |
+| `Print_Perm_Grants_And_Removals` | `AcePerms.LogChanges` |
+| `Server_Name`, `Discord_Link`, `Website_Link` | `AcePerms.NotInGuild.ServerName`, `.DiscordLink`, `.WebsiteLink` |
+
+## Caveats
+
+- Grants apply to the principal `identifier.discord:<id>`. If you also add the same principal to the same group by hand in `server.cfg`, a revoke by this resource also removes your manual grant. Use either manual grants or mappings for a given group, not both.
+- A sync during `playerConnecting` delays the connection by one Discord request (usually well under a second). If Discord is down, players connect without groups after the request times out (`Http.TimeoutSeconds` × retries).
+
+## Credits and license
+
+`shepherd-discord` is a remake of these projects by [JaredScar](https://github.com/JaredScar):
+
+- [Badger_Discord_API](https://github.com/JaredScar/Badger_Discord_API), MIT, © 2020 Jared Scarito
+- [DiscordAcePerms](https://github.com/JaredScar/DiscordAcePerms), MIT, © 2019 Jared
+
+They were used as behavioural references; this code is a rewrite. The project is not affiliated with or endorsed by the original author. It is released under the MIT License, and `LICENSE` includes the upstream copyright notices.
