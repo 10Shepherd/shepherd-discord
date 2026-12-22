@@ -200,6 +200,10 @@ if configured and settings.ace.enabled then
         end)
     end
 
+    AddEventHandler('playerJoining', function()
+        ace:onPlayerJoining(source)
+    end)
+
     AddEventHandler('playerDropped', function()
         ace:onPlayerDropped(source)
     end)

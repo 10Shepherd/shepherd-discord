@@ -10,6 +10,7 @@ local CDN = 'https://cdn.discordapp.com/'
 
 -- Only stable failures are cached; outages are not.
 local CACHEABLE_ERRORS = { not_member = true, not_found = true }
+local UNKNOWN_MEMBER = 10007
 
 function Api.new(opts)
     local clock = opts.runtime.clock
@@ -93,7 +94,15 @@ function Api:fetchMember(discordId, guildId)
             return res.data, nil
         end
         if res.reason == 'not_found' then
-            return nil, 'not_member'
+            if type(res.data) == 'table' and tonumber(res.data.code) == UNKNOWN_MEMBER then
+                return nil, 'not_member'
+            end
+            self.logger.warn(
+                ('guild %s returned 404 for a member lookup: check GuildId and that the bot is still in that server'):format(
+                    guildId
+                )
+            )
+            return nil, 'unavailable'
         end
         return nil, res.reason or 'unavailable'
     end)
@@ -208,7 +217,8 @@ function Api:rolesResult(src, guild)
         end
     end
     if anyMember then
-        return { ok = true, roles = merged, discordId = discordId }
+        -- partial: a guild could not be read, so its roles may be missing.
+        return { ok = true, roles = merged, discordId = discordId, partial = firstError ~= nil or nil }
     end
     return { ok = false, reason = firstError or 'not_member', discordId = discordId }
 end

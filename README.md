@@ -179,6 +179,8 @@ With `AcePerms.AutoRefresh.Enabled` (the default), the resource re-reads every o
 - Groups for newly gained roles are added with `add_principal`, and groups for removed roles are taken away with `remove_principal`. ACE checks see the change at once.
 - The `AfterSyncEvents` (by default `vMenu:RequestPermissions`) fire, and the player gets a chat message, **only when their groups actually changed**. A quiet cycle is invisible.
 - If Discord is unreachable during a cycle, nothing is revoked; the next cycle tries again.
+- With Multiguild, if one guild can't be read, nothing is revoked for that cycle, since roles from that guild may be missing.
+- When a player finishes joining, their groups are checked again if they were removed while waiting in a long queue.
 
 Ways to make a change apply sooner than the interval:
 

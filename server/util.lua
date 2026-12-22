@@ -88,6 +88,21 @@ function Util.sortedKeys(map)
     return keys
 end
 
+function Util.truncate(text, maxChars)
+    text = tostring(text)
+    if not utf8.len(text) then
+        text = text:gsub('[\128-\255]', '?')
+    end
+    local cut = utf8.offset(text, maxChars + 1)
+    return cut and text:sub(1, cut - 1) or text
+end
+
+-- Player names are user-controlled: strip colour codes and control characters before logging.
+function Util.safeName(name)
+    local text = tostring(name):gsub('%^%d', ''):gsub('%c', ' ')
+    return Util.truncate(text, 64)
+end
+
 function Util.urlEncode(text)
     return (
         tostring(text):gsub('[^A-Za-z0-9%-._~]', function(char)

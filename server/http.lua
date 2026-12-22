@@ -116,7 +116,7 @@ function Http:sendOnce(method, path, body, reason)
         headers['Content-Type'] = 'application/json'
     end
     if type(reason) == 'string' and reason ~= '' then
-        headers['X-Audit-Log-Reason'] = Util.urlEncode(reason:sub(1, 512))
+        headers['X-Audit-Log-Reason'] = Util.urlEncode(Util.truncate(reason, 512))
     end
 
     local rt = self.rt

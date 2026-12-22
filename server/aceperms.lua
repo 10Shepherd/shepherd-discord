@@ -140,7 +140,7 @@ function AcePerms:sync(src, context)
     if not discordId then
         return false, 'no_discord'
     end
-    local playerName = self.rt.getPlayerName(src) or ('#' .. tostring(src))
+    local playerName = Util.safeName(self.rt.getPlayerName(src) or ('#' .. tostring(src)))
 
     local changed = false
     local ok, reason = self:withLock(discordId, function()
@@ -149,7 +149,7 @@ function AcePerms:sync(src, context)
         if result.ok then
             local mappings, complete = self:resolveMappings()
             local desired = AcePerms.desiredGroups(result.roles, mappings)
-            changed = self:apply(discordId, desired, complete, context, playerName)
+            changed = self:apply(discordId, desired, complete and not result.partial, context, playerName)
             return true
         end
         if result.reason == 'not_member' then
@@ -167,8 +167,9 @@ function AcePerms:sync(src, context)
     end)
 
     -- Background refreshes only notify when groups actually changed.
+    -- During playerConnecting the source is a temporary ID; playerJoining syncs again.
     local background = context == 'autoRefresh'
-    if changed or (ok and not background) then
+    if context ~= 'playerConnecting' and (changed or (ok and not background)) then
         for _, eventName in ipairs(self.settings.afterSyncEvents) do
             self.rt.triggerEvent(eventName, src)
         end
@@ -202,6 +203,20 @@ function AcePerms:isOnline(discordId, excludeSrc)
         end
     end
     return false
+end
+
+-- Grants made while connecting can be swept during a long queue wait, so check again on join.
+function AcePerms:onPlayerJoining(src)
+    local discordId = Util.discordIdOf(src)
+    if not discordId then
+        return
+    end
+    local entry = self.tracked[discordId]
+    if entry then
+        entry.touchedAt = self.rt.clock()
+    else
+        self:sync(src, 'playerJoining')
+    end
 end
 
 function AcePerms:onPlayerDropped(src)
