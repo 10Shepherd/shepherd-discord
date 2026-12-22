@@ -1,5 +1,6 @@
 local RESOURCE = GetCurrentResourceName()
 local VERSION = GetResourceMetadata(RESOURCE, 'version', 0) or '0.0.0'
+local REPOSITORY = GetResourceMetadata(RESOURCE, 'repository', 0) or ''
 
 local Util, Http, Api, AcePerms, Cards = Shepherd.Util, Shepherd.Http, Shepherd.Api, Shepherd.AcePerms, Shepherd.Cards
 
@@ -29,7 +30,7 @@ end
 
 local http = Http.new({
     token = configured and token or nil,
-    userAgent = ('DiscordBot (%s, %s)'):format(RESOURCE, VERSION),
+    userAgent = ('DiscordBot (%s, %s)'):format(REPOSITORY ~= '' and REPOSITORY or RESOURCE, VERSION),
     timeoutMs = settings.http.timeoutMs,
     maxRetries = settings.http.maxRetries,
     maxRateLimitWaitMs = settings.http.maxRateLimitWaitMs,

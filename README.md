@@ -26,13 +26,19 @@ This is a remake of [Badger_Discord_API](https://github.com/JaredScar/Badger_Dis
 
 ## Requirements and supported versions
 
-- **FXServer**: a current FiveM server artifact. These resources use `fx_version 'cerulean'` (the current FXv2 version per the FiveM manifest docs) and the Lua 5.4 runtime. Lua 5.4 is the only Lua runtime on current FXServer, so `lua54 'yes'` is not needed. They rely on `exports(name, fn)`, `server_only`, deferrals and the server events `playerConnecting`, `playerJoining`, `playerDropped` and `onResourceStop`. They have been tested on a live FXServer as well as with the offline test suite (see [Testing](#testing)). No exact minimum artifact number has been verified.
+- **FXServer**: a current FiveM server artifact. These resources use `fx_version 'cerulean'` (the current FXv2 version per the FiveM manifest docs) and the Lua 5.4 runtime. Lua 5.4 is the only Lua runtime on current FXServer, so `lua54 'yes'` is not needed. They rely on `exports(name, fn)`, `server_only`, deferrals and the server events `playerConnecting`, `playerJoining`, `playerDropped` and `onResourceStop`. They have been tested on a live FXServer. See [Testing](#testing) to check your own setup. No exact minimum artifact number has been verified.
 - **Discord**: REST API **v10**.
 - **Dependencies**: none. Players need the Discord desktop app running when they start FiveM, so that FiveM provides a `discord:` identifier.
 
 ## Installation
 
-1. Copy the `shepherd-discord` folder into your server's `resources` directory. The folder name must stay `shepherd-discord`, because other resources call `exports['shepherd-discord']`.
+1. Clone or download this repository into your server's `resources` directory:
+
+   ```sh
+   git clone https://github.com/10Shepherd/shepherd-discord.git
+   ```
+
+   The folder name must stay `shepherd-discord`, because other resources call `exports['shepherd-discord']`.
 2. Create the bot (see [Discord setup](#discord-setup)).
 3. Add the following to `server.cfg`. You can also put it in a separate `secrets.cfg` that you `exec` from `server.cfg` and never commit.
 
@@ -212,9 +218,7 @@ Instant push updates would need a permanent Discord gateway (websocket) connecti
 
 ## Testing
 
-Automated tests live in the repository's `tests/` folder. See the root README for how to run them. They cover the pure modules, the HTTP client (rate limits, timeouts, retries), every export against a fake Discord API, and the ACE grant/revoke lifecycle including live background refresh, inside a simulated FXServer runtime.
-
-Manual test on a real server:
+To check your setup on your own server:
 
 1. Start the server and confirm `connected to guild ...` in the console.
 2. In the server console run `refreshPerms <id>` for an online player with a mapped role. Confirm `granted group.x`, then check with `test_ace identifier.discord:<id> <some ace>`.
