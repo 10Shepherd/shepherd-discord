@@ -171,6 +171,9 @@ end)
 export('ClearCache', function(discordId)
     return api:ClearCache(discordId)
 end)
+exports('GetDiscordStatus', function()
+    return http:status()
+end)
 export('ResetCaches', function()
     return api:ResetCaches()
 end)
@@ -399,6 +402,25 @@ end
 
 if configured and settings.info.enabled then
     RegisterCommand(settings.info.name, onInfoCommand, true)
+end
+
+-- Keeps GetDiscordStatus current: re-checks every 30 s while Discord is down, and once a minute when idle.
+if configured then
+    CreateThread(function()
+        while true do
+            Wait(30000)
+            if not http:status().ok or GetGameTimer() - http.lastActivity >= 60000 then
+                local wasUp = http:status().ok
+                http:request('GET', 'users/@me', nil, nil, { quiet = true })
+                local now = http:status()
+                if wasUp and not now.ok then
+                    logger.warn(('Discord is not answering (%s); checking again every 30 seconds'):format(now.reason))
+                elseif not wasUp and now.ok then
+                    logger.info('Discord is reachable again')
+                end
+            end
+        end
+    end)
 end
 
 if configured and settings.roleWatch.enabled and not (settings.ace.enabled and settings.ace.autoRefresh.enabled) then

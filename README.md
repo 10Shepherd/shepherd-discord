@@ -28,6 +28,7 @@ This is a remake of [Badger_Discord_API](https://github.com/JaredScar/Badger_Dis
 - **Permission log channel** (optional). Every in-game permission change (a role added or removed in Discord, a `/refreshPerms`) is posted to a Discord channel through a webhook, naming the player and the groups granted or revoked.
 - **`shepherd check`** health check. It tests, in one go: the bot token, access to each guild, the bot's permissions and role position, the log webhook, the `add_ace` lines, and (when shepherd-queue runs) the queue's webhooks, database and settings.
 - **`shepherd reload`** reloads `config.lua` without restarting the resource, and tells you which changes still need a restart.
+- **Discord status.** `GetDiscordStatus()` tells other scripts whether Discord is answering; shepherd-queue uses it to alert staff during an outage.
 - **Role-change event.** `shepherd-discord:rolesChanged` tells your other scripts when a player's Discord roles change, with the roles added and removed.
 - **`discordinfo <id>`** staff command. Shows a player's Discord account, nickname, join date, boost status, roles and current ACE groups, read fresh from Discord. Handy when someone says their permissions are wrong.
 - **Translations.** Player-facing text comes in English, German, French and Spanish, and you can add your own language.
@@ -167,6 +168,7 @@ The optional `guild` argument is a name from `Config.Guilds` or a configured gui
 | `SetRoles(src, roles, reason?, guild?)` | `boolean`. Replaces all roles. All-or-nothing: an unknown role aborts the whole call. |
 | `ChangeDiscordVoice(src, channelId?, reason?, guild?)` | `boolean`. `nil` disconnects the member from voice. |
 | `RefreshPermissions(src)` | Re-syncs one online player's groups now. Returns `true` on success, `false` if ACE sync is off, the player is unknown, or Discord is unreachable. |
+| `GetDiscordStatus()` | `{ ok = true }`, or `{ ok = false, reason, downSeconds }` while Discord isn't answering. `reason` is `unavailable` (network, timeout or Discord 5xx), `unauthorized` (wrong or reset token) or `not_configured`. Doesn't yield. |
 | `ClearCache(discordId)` | Forgets cached member and user data for one Discord user. |
 | `ResetCaches()` | Clears every cache. |
 
@@ -255,7 +257,7 @@ It checks:
 - **Mappings**: every `AcePerms.Mappings` role resolves.
 - **Log webhook**: the `shepherd_discord_log_webhook` URL is a Discord webhook and Discord accepts it. The check reads the webhook; it posts nothing.
 - **Staff commands**: whether `group.admin` may use them.
-- **shepherd-queue**, when it runs: its webhooks, database, Steam key and settings.
+- **shepherd-queue**, when it runs: its webhooks, database, Steam setup (`sv_enforceSteamAuth`, server build) and settings.
 
 `shepherd reload` reads `config.lua` again and applies it straight away. It also reloads shepherd-queue's config when that runs. If the new file has an error, nothing changes and the error is printed. Most settings apply immediately: guilds, aliases, mappings, cache times, HTTP limits, the language, the not-in-guild card text and the log settings. Settings that are read once at start are listed with a "needs a restart" note: turning a feature on or off, command names, the splash card and the AutoRefresh or RoleWatch intervals. The bot token and webhook URLs come from convars and are not part of `config.lua`; changing them needs a restart.
 
@@ -308,6 +310,7 @@ Any key you leave out falls back to English.
 - ACE group names are validated before they reach `ExecuteCommand`, and Discord IDs are digit-only.
 - Adaptive cards are built with `json.encode`, and only `http(s)` links are included, so configured text cannot break or inject card JSON.
 - The promotional chat and console messages of the original have been removed.
+- To keep `GetDiscordStatus` current, the resource asks Discord who the bot is (`GET /users/@me`) when it has made no other request for a minute, and every 30 seconds while Discord is down. These checks don't log failures; one line is logged when Discord goes down and one when it is back.
 - The update check (`UpdateCheck`) sends one anonymous `GET` to `api.github.com` at start. It sends no server or player data, and it can be turned off.
 
 ## Troubleshooting
@@ -318,6 +321,7 @@ Start with `shepherd check`: it finds most of the problems below.
 | --- | --- |
 | `no bot token` at startup | Add `set shepherd_discord_token "..."` before `ensure shepherd-discord`. |
 | `HTTP 401` | Wrong or reset token. |
+| `Discord is not answering (...)` | Logged once when Discord stops answering: `unauthorized` means the token is wrong or was reset, and `unavailable` means a network problem or a Discord outage. `Discord is reachable again` follows when it recovers. shepherd-queue can post both to a staff channel. |
 | `could not read guild ...` | Wrong `GuildId`, or the bot was not invited to that server. |
 | `HTTP 403` when changing roles or nicknames | Missing permission, or the bot's role is not above the target role or member. |
 | Everyone gets `no_discord` | Players must have the Discord desktop app open before launching FiveM. |
@@ -389,6 +393,11 @@ To check your setup on your own server:
 
 - Grants apply to the principal `identifier.discord:<id>`. If you also add the same principal to the same group by hand in `server.cfg`, a revoke by this resource also removes your manual grant. Use either manual grants or mappings for a given group, not both.
 - A sync during `playerConnecting` delays the connection by one Discord request (usually well under a second). If Discord is down, players connect without groups after the request times out (`Http.TimeoutSeconds` × retries).
+
+## For developers
+
+- Type definitions for every export are in `types/shepherd-discord.lua`. With the Lua language server (for example the sumneko Lua extension in VS Code) and this folder in your workspace, write `local discord = exports['shepherd-discord'] ---@type ShepherdDiscord` to get autocomplete and parameter hints. FiveM doesn't load the file.
+- Changes between releases are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Credits and license
 

@@ -41,7 +41,40 @@ function Http.new(opts)
         rt = opts.runtime,
         routeResetAt = {},
         globalResetAt = 0,
+        downSince = nil, -- clock time Discord stopped answering, or nil while it works
+        downReason = nil,
+        lastActivity = 0,
     }, Http)
+end
+
+-- Whether Discord is reachable, judged from the last request that got an answer or failed for good.
+-- 'unauthorized' (bad token) and 'unavailable' (network errors, timeouts, 5xx) count as down; any other answer means up.
+function Http:noteOutcome(status)
+    self.lastActivity = self.rt.clock()
+    local reason
+    if status == 401 then
+        reason = 'unauthorized'
+    elseif status == 0 or status >= 500 then
+        reason = 'unavailable'
+    elseif status == 429 then
+        return
+    end
+    if reason then
+        self.downSince = self.downSince or self.rt.clock()
+        self.downReason = reason
+    else
+        self.downSince, self.downReason = nil, nil
+    end
+end
+
+function Http:status()
+    if not self.token or self.token == '' then
+        return { ok = false, reason = 'not_configured', downSeconds = 0 }
+    end
+    if not self.downSince then
+        return { ok = true }
+    end
+    return { ok = false, reason = self.downReason, downSeconds = (self.rt.clock() - self.downSince) // 1000 }
 end
 
 function Http.routeKey(method, path)
@@ -143,7 +176,8 @@ function Http:sendOnce(method, path, body, reason)
     return result
 end
 
-function Http:request(method, path, body, auditReason)
+-- opts.quiet: don't log failures (used by the background reachability check).
+function Http:request(method, path, body, auditReason, opts)
     if not self.token or self.token == '' then
         return { ok = false, status = 0, reason = 'not_configured' }
     end
@@ -160,6 +194,7 @@ function Http:request(method, path, body, auditReason)
 
         if status >= 200 and status < 300 then
             self:rememberBucket(routeKey, response.headers)
+            self:noteOutcome(status)
             response.ok = true
             return response
         end
@@ -189,6 +224,7 @@ function Http:request(method, path, body, auditReason)
     end
 
     local status = response.status
+    self:noteOutcome(status)
     response.ok = false
     if status == 404 then
         response.reason = 'not_found'
@@ -204,7 +240,7 @@ function Http:request(method, path, body, auditReason)
         response.reason = 'unavailable'
     end
 
-    if status ~= 404 then
+    if status ~= 404 and not (opts and opts.quiet) then
         local detail = ''
         if type(response.data) == 'table' and response.data.message then
             detail = (' Discord says: %s (code %s)'):format(
