@@ -18,6 +18,18 @@ Config = {
     Debug = false,
     UpdateCheck = true, -- log when a newer GitHub release exists
 
+    -- Restricted: add_ace group.admin command.shepherd allow. Usage: shepherd check | shepherd reload
+    AdminCommand = {
+        Enabled = true,
+        Name = 'shepherd',
+    },
+
+    -- Poll online players for shepherd-discord:rolesChanged when AcePerms.AutoRefresh is off.
+    RoleWatch = {
+        Enabled = false,
+        IntervalSeconds = 300, -- minimum 60
+    },
+
     -- Restricted: add_ace group.admin command.discordinfo allow. Usage: discordinfo <server id>
     InfoCommand = {
         Enabled = true,

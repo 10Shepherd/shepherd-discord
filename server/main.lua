@@ -3,7 +3,7 @@ local VERSION = GetResourceMetadata(RESOURCE, 'version', 0) or '0.0.0'
 local REPOSITORY = GetResourceMetadata(RESOURCE, 'repository', 0) or ''
 
 local Util, Http, Api, AcePerms, Cards = Shepherd.Util, Shepherd.Http, Shepherd.Api, Shepherd.AcePerms, Shepherd.Cards
-local Version, LogWebhook, Locale = Shepherd.Version, Shepherd.LogWebhook, Shepherd.Locale
+local Version, LogWebhook, Locale, Health = Shepherd.Version, Shepherd.LogWebhook, Shepherd.Locale, Shepherd.Health
 
 local settings, errors, warnings = Shepherd.ConfigCheck.normalize(Config)
 local logger = Util.newLogger(RESOURCE, settings.debug)
@@ -76,6 +76,17 @@ local api = Api.new({
         await = Citizen.Await,
         clock = GetGameTimer,
         json = json,
+        onRolesChanged = function(change)
+            local src
+            for _, player in ipairs(GetPlayers()) do
+                if Util.discordIdOf(player) == change.discordId then
+                    src = Util.playerSource(player)
+                    break
+                end
+            end
+            logger.debug(('roles changed for %s: +%d -%d'):format(change.discordId, #change.added, #change.removed))
+            TriggerEvent('shepherd-discord:rolesChanged', src, change)
+        end,
     },
 })
 
@@ -388,4 +399,197 @@ end
 
 if configured and settings.info.enabled then
     RegisterCommand(settings.info.name, onInfoCommand, true)
+end
+
+if configured and settings.roleWatch.enabled and not (settings.ace.enabled and settings.ace.autoRefresh.enabled) then
+    CreateThread(function()
+        while true do
+            Wait(settings.roleWatch.intervalMs)
+            for _, player in ipairs(GetPlayers()) do
+                local id = Util.playerSource(player)
+                local discordId = id and Util.discordIdOf(id)
+                if discordId then
+                    api:ClearCache(discordId)
+                    api:rolesResult(id)
+                    Wait(1000)
+                end
+            end
+        end
+    end)
+end
+
+-- Settings that are read once at start; changing them needs a resource restart.
+local RESTART_ONLY = {
+    'splash',
+    'ace.enabled',
+    'ace.syncOnConnect',
+    'ace.refresh.enabled',
+    'ace.refresh.name',
+    'ace.autoRefresh.enabled',
+    'ace.autoRefresh.intervalMs',
+    'ace.logWebhook.enabled',
+    'info.enabled',
+    'info.name',
+    'command.enabled',
+    'command.name',
+    'roleWatch',
+}
+
+local function settingAt(root, path)
+    local value = root
+    for part in path:gmatch('[^.]+') do
+        if type(value) ~= 'table' then
+            return nil
+        end
+        value = value[part]
+    end
+    return value
+end
+
+local function readConfig()
+    local text = LoadResourceFile(RESOURCE, 'config.lua')
+    if not text then
+        return nil, 'config.lua could not be read'
+    end
+    local env = setmetatable({}, { __index = _G })
+    local chunk, err = load(text, '@config.lua', 't', env)
+    if not chunk then
+        return nil, err
+    end
+    local ok, runErr = pcall(chunk)
+    if not ok then
+        return nil, runErr
+    end
+    return env.Config
+end
+
+local function reloadConfig()
+    local raw, readErr = readConfig()
+    if not raw then
+        return false, { 'config.lua has an error, nothing changed: ' .. tostring(readErr) }
+    end
+    local fresh, freshErrors, freshWarnings = Shepherd.ConfigCheck.normalize(raw)
+    if #freshErrors > 0 then
+        local lines = { 'config.lua has errors, nothing changed:' }
+        for _, message in ipairs(freshErrors) do
+            lines[#lines + 1] = '  ' .. message
+        end
+        return false, lines
+    end
+    local restart = {}
+    for _, path in ipairs(RESTART_ONLY) do
+        if not Util.deepEqual(settingAt(settings, path), settingAt(fresh, path)) then
+            restart[#restart + 1] = path
+        end
+    end
+    Util.replaceInto(settings, fresh)
+    logger.debugEnabled = settings.debug
+    http.timeoutMs = settings.http.timeoutMs
+    http.maxRetries = settings.http.maxRetries
+    http.maxRateLimitWaitMs = settings.http.maxRateLimitWaitMs
+    locale = Locale.new(settings.locale)
+
+    local lines = { 'config.lua reloaded' }
+    for _, message in ipairs(freshWarnings) do
+        lines[#lines + 1] = 'warning: ' .. message
+    end
+    if not configured then
+        lines[#lines + 1] = 'Discord features started disabled; restart the resource to turn them on'
+    end
+    if #restart > 0 then
+        lines[#lines + 1] = 'these changes apply after a restart: ' .. table.concat(restart, ', ')
+    end
+    return true, lines
+end
+
+local function httpGet(url)
+    local pending = promise.new()
+    PerformHttpRequest(url, function(status)
+        pending:resolve(tonumber(status) or 0)
+    end, 'GET', '', {})
+    SetTimeout(10000, function()
+        pending:resolve(0)
+    end)
+    return Citizen.Await(pending)
+end
+
+local function runHealthCheck()
+    return Health.run({
+        settings = settings,
+        http = Http.new({
+            token = token ~= '' and token or nil,
+            userAgent = userAgent,
+            timeoutMs = settings.http.timeoutMs,
+            maxRetries = 0,
+            maxRateLimitWaitMs = settings.http.maxRateLimitWaitMs,
+            logger = logger,
+            runtime = Http.fivemRuntime(),
+        }),
+        api = api,
+        resource = RESOURCE,
+        hasToken = token ~= '',
+        localeKnown = locale.known,
+        staffCommands = {
+            settings.command.name,
+            settings.info.enabled and settings.info.name or nil,
+        },
+        rt = {
+            isAceAllowed = IsPrincipalAceAllowed,
+            getConvar = GetConvar,
+            httpGet = httpGet,
+        },
+        extraChecks = function()
+            if GetResourceState('shepherd-queue') ~= 'started' then
+                return { { level = 'ok', text = 'shepherd-queue: not running, skipped' } }
+            end
+            local ok, lines = pcall(function()
+                return exports['shepherd-queue']:HealthCheck()
+            end)
+            if not ok or type(lines) ~= 'table' then
+                return { { level = 'warn', text = 'shepherd-queue: health check failed: ' .. tostring(lines) } }
+            end
+            return lines
+        end,
+    })
+end
+
+local LEVEL_STYLE = { ok = '^2[ OK ]^7 ', warn = '^3[WARN]^7 ', fail = '^1[FAIL]^7 ' }
+
+local function onAdminCommand(src, args)
+    local function reply(message)
+        if src == 0 then
+            print(message)
+        else
+            TriggerClientEvent('chat:addMessage', src, { args = { 'Shepherd', message } })
+        end
+    end
+    local action = tostring(args[1] or ''):lower()
+    if action == 'check' then
+        reply('running health check...')
+        local counts = { ok = 0, warn = 0, fail = 0 }
+        for _, line in ipairs(runHealthCheck()) do
+            counts[line.level] = (counts[line.level] or 0) + 1
+            reply((LEVEL_STYLE[line.level] or '') .. line.text)
+        end
+        reply(('done: %d ok, %d warnings, %d failures'):format(counts.ok, counts.warn, counts.fail))
+    elseif action == 'reload' then
+        local _, lines = reloadConfig()
+        for _, line in ipairs(lines) do
+            reply('[shepherd-discord] ' .. line)
+        end
+        if GetResourceState('shepherd-queue') == 'started' then
+            local ok, queueLines = pcall(function()
+                return exports['shepherd-queue']:ReloadConfig()
+            end)
+            for _, line in ipairs(ok and type(queueLines) == 'table' and queueLines or { tostring(queueLines) }) do
+                reply('[shepherd-queue] ' .. line)
+            end
+        end
+    else
+        reply(('usage: %s check | %s reload'):format(settings.command.name, settings.command.name))
+    end
+end
+
+if settings.command.enabled then
+    RegisterCommand(settings.command.name, onAdminCommand, true)
 end

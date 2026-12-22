@@ -26,6 +26,9 @@ This is a remake of [Badger_Discord_API](https://github.com/JaredScar/Badger_Dis
 - **"Join our Discord" card** (optional). Players who aren't in the guild see a card with a Play button.
 - **Welcome splash card** (optional). It shows while players connect.
 - **Permission log channel** (optional). Every in-game permission change (a role added or removed in Discord, a `/refreshPerms`) is posted to a Discord channel through a webhook, naming the player and the groups granted or revoked.
+- **`shepherd check`** health check. It tests, in one go: the bot token, access to each guild, the bot's permissions and role position, the log webhook, the `add_ace` lines, and (when shepherd-queue runs) the queue's webhooks, database and settings.
+- **`shepherd reload`** reloads `config.lua` without restarting the resource, and tells you which changes still need a restart.
+- **Role-change event.** `shepherd-discord:rolesChanged` tells your other scripts when a player's Discord roles change, with the roles added and removed.
 - **`discordinfo <id>`** staff command. Shows a player's Discord account, nickname, join date, boost status, roles and current ACE groups, read fresh from Discord. Handy when someone says their permissions are wrong.
 - **Translations.** Player-facing text comes in English, German, French and Spanish, and you can add your own language.
 - **Update notice** (optional, on by default). At start it asks GitHub once whether a newer release exists and logs a line if so.
@@ -67,12 +70,14 @@ This is a remake of [Badger_Discord_API](https://github.com/JaredScar/Badger_Dis
    ```cfg
    set shepherd_discord_log_webhook "https://discord.com/api/webhooks/<id>/<token>"
    ```
-6. Let staff use `discordinfo` in game (the server console can always use it):
+5. Let staff use `discordinfo` and `shepherd` in game (the server console can always use them):
 
    ```cfg
    add_ace group.admin command.discordinfo allow
+   add_ace group.admin command.shepherd allow
    ```
-5. Edit `config.lua`. At minimum, set `GuildId`.
+6. Edit `config.lua`. At minimum, set `GuildId`.
+7. Start the server and run `shepherd check` in the console. It tells you what is still missing.
 
 ## Discord setup
 
@@ -104,6 +109,8 @@ Everything is in `config.lua`. The resource validates it when it starts:
 | `RoleAliases` | `{}` | `Alias = 'roleId'`, usable anywhere a role is accepted. |
 | `Debug` | `false` | Extra logging. |
 | `UpdateCheck` | `true` | At start, ask GitHub once for the latest release and log if it is newer. |
+| `AdminCommand.Enabled` / `.Name` | `true`, `'shepherd'` | Staff command for `check` and `reload`. Restricted: grant `command.<Name>` with `add_ace`. |
+| `RoleWatch.Enabled` / `.IntervalSeconds` | `false`, `300` | Re-read online players' roles on a timer so `rolesChanged` fires without ACE sync. Not needed when `AcePerms.AutoRefresh` runs, which already does this. Minimum 60. |
 | `InfoCommand.Enabled` / `.Name` | `true`, `'discordinfo'` | Staff lookup command. Restricted: grant `command.<Name>` with `add_ace`. |
 | `Cache.MemberSeconds` / `UserSeconds` / `GuildSeconds` / `RoleListSeconds` | 60 / 300 / 60 / 300 | Cache lifetimes. `0` disables that cache. |
 | `Http.TimeoutSeconds` | `10` | Per-request timeout. |
@@ -166,6 +173,7 @@ The optional `guild` argument is a name from `Config.Guilds` or a configured gui
 Commands:
 
 - `/refreshPerms`, when ACE sync is enabled; the name is configurable. A player refreshes their own groups, subject to the cooldown. From the server console, use `refreshPerms <serverId>`.
+- `shepherd check` and `shepherd reload`, restricted; the name is configurable. See [Health check and reload](#health-check-and-reload).
 - `discordinfo <serverId>`, restricted; the name is configurable. Prints, for example:
 
   ```
@@ -179,6 +187,16 @@ Events:
 
 - The resource registers **no net events**.
 - After a successful ACE sync it triggers each event in `AcePerms.AfterSyncEvents` locally, with the player's server ID. By default that is `vMenu:RequestPermissions`.
+- `shepherd-discord:rolesChanged` (server, local) fires when a member's roles differ from the last time they were read from Discord:
+
+  ```lua
+  AddEventHandler('shepherd-discord:rolesChanged', function(src, change)
+      -- src: server ID if the player is online, otherwise nil
+      -- change = { discordId, guildId, added = { roleIds }, removed = { roleIds }, roles = { all current roleIds } }
+  end)
+  ```
+
+  Roles are read when something asks for them: ACE sync, `AutoRefresh`, `RoleWatch`, or any export such as `HasRole`. The first read of a member only records their roles, so it is not reported as a change. A member who leaves the Discord server is reported with all their roles in `removed`. Changes made in Discord between two reads arrive as one event. Role IDs are strings, sorted.
 
 ### Usage examples
 
@@ -211,6 +229,35 @@ AddEventHandler('myjob:promoted', function(src)
     end
 end)
 ```
+
+## Health check and reload
+
+Run `shepherd check` in the server console (or in game, with `add_ace group.admin command.shepherd allow`). Each line is `[ OK ]`, `[WARN]` or `[FAIL]`, followed by a summary:
+
+```
+[ OK ] bot token: valid, logged in as MyBot
+[ OK ] guild: My Server (111111111111111111)
+[ OK ] guild: bot's highest role is Bot (position 4)
+[WARN] guild: bot lacks MANAGE_NICKNAMES, so SetNickname will fail
+[WARN] guild: roles at or above the bot can't be given or removed by it: Admin, Bot
+[ OK ] ACE: resource.shepherd-discord may run add_principal
+[FAIL] ACE: add `add_ace resource.shepherd-discord command.remove_principal allow` to server.cfg
+[ OK ] queue: database: oxmysql answers
+done: 5 ok, 2 warnings, 1 failures
+```
+
+It checks:
+
+- **Token**: `GET /users/@me` succeeds.
+- **Guilds**: the bot can read each configured guild and its roles.
+- **Bot permissions and role position**: Manage Roles (needed for role changes), Manage Nicknames, Move Members, and which roles are at or above the bot's highest role, so the bot can't manage them.
+- **ACE lines**: whether `resource.shepherd-discord` may run `add_principal` and `remove_principal` (needed for ACE sync).
+- **Mappings**: every `AcePerms.Mappings` role resolves.
+- **Log webhook**: the `shepherd_discord_log_webhook` URL is a Discord webhook and Discord accepts it. The check reads the webhook; it posts nothing.
+- **Staff commands**: whether `group.admin` may use them.
+- **shepherd-queue**, when it runs: its webhooks, database, Steam key and settings.
+
+`shepherd reload` reads `config.lua` again and applies it straight away. It also reloads shepherd-queue's config when that runs. If the new file has an error, nothing changes and the error is printed. Most settings apply immediately: guilds, aliases, mappings, cache times, HTTP limits, the language, the not-in-guild card text and the log settings. Settings that are read once at start are listed with a "needs a restart" note: turning a feature on or off, command names, the splash card and the AutoRefresh or RoleWatch intervals. The bot token and webhook URLs come from convars and are not part of `config.lua`; changing them needs a restart.
 
 ## Live permission updates
 
@@ -250,7 +297,8 @@ Any key you leave out falls back to English.
 ## Security notes
 
 - The log webhook URL is a secret too. It is read only from the `shepherd_discord_log_webhook` convar, must be a `discord.com` webhook URL, and is scrubbed from logs. Posts mention the player (`<@id>`) without pinging anyone.
-- `discordinfo` is registered as restricted, so only principals you grant `command.discordinfo` can use it.
+- `discordinfo` and `shepherd` are registered as restricted, so only principals you grant `command.discordinfo` / `command.shepherd` can use them. The health check never prints the token or webhook URLs.
+- `rolesChanged` handlers run in a protected call, so an error in another resource's handler can't break the sync.
 - The bot token is read only from the `shepherd_discord_token` convar.
   - It is never written to `config.lua`. A token found in `config.lua` is ignored, with a warning.
   - It is never sent anywhere but `discord.com`.
@@ -263,6 +311,8 @@ Any key you leave out falls back to English.
 - The update check (`UpdateCheck`) sends one anonymous `GET` to `api.github.com` at start. It sends no server or player data, and it can be turned off.
 
 ## Troubleshooting
+
+Start with `shepherd check`: it finds most of the problems below.
 
 | Symptom | Fix |
 | --- | --- |
@@ -285,6 +335,8 @@ To check your setup on your own server:
 3. Remove the role in Discord and run `/refreshPerms` in game. Confirm `revoked group.x`.
 4. Disconnect, and confirm the revoke in the console.
 5. Connect with an account that isn't in the guild, and confirm the card appears and Play continues.
+6. Run `shepherd check` in the console, and fix anything marked `[FAIL]`.
+7. Change a value in `config.lua` (for example `Cache.MemberSeconds`), run `shepherd reload`, and confirm `config.lua reloaded`.
 
 ## Migrating from Badger_Discord_API / DiscordAcePerms
 

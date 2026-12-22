@@ -26,6 +26,7 @@ function Api.new(opts)
             roleList = Cache.new(clock),
         },
         inflight = {},
+        knownRoles = {}, -- guildId:discordId -> { roles = set, seenAt }
     }, Api)
 end
 
@@ -91,10 +92,14 @@ function Api:fetchMember(discordId, guildId)
     return self:cached('member', self.settings.cache.member, guildId .. ':' .. discordId, function()
         local res = self.http:request('GET', ('guilds/%s/members/%s'):format(guildId, discordId))
         if res.ok and type(res.data) == 'table' then
+            self:noticeRoles(guildId, discordId, res.data.roles)
             return res.data, nil
         end
         if res.reason == 'not_found' then
             if type(res.data) == 'table' and tonumber(res.data.code) == UNKNOWN_MEMBER then
+                if self.knownRoles[guildId .. ':' .. discordId] then
+                    self:noticeRoles(guildId, discordId, {})
+                end
                 return nil, 'not_member'
             end
             self.logger.warn(
@@ -106,6 +111,49 @@ function Api:fetchMember(discordId, guildId)
         end
         return nil, res.reason or 'unavailable'
     end)
+end
+
+-- Compares freshly fetched roles with the last ones seen and reports the difference.
+-- The first sighting of a member is not a change.
+function Api:noticeRoles(guildId, discordId, roleIds)
+    local key = guildId .. ':' .. discordId
+    local current = {}
+    for _, id in ipairs(type(roleIds) == 'table' and roleIds or {}) do
+        local roleId = Util.snowflake(id)
+        if roleId then
+            current[roleId] = true
+        end
+    end
+    local previous = self.knownRoles[key]
+    self.knownRoles[key] = { roles = current, seenAt = self.rt.clock() }
+    if not previous or not self.rt.onRolesChanged then
+        return
+    end
+    local added, removed = {}, {}
+    for id in pairs(current) do
+        if not previous.roles[id] then
+            added[#added + 1] = id
+        end
+    end
+    for id in pairs(previous.roles) do
+        if not current[id] then
+            removed[#removed + 1] = id
+        end
+    end
+    if #added > 0 or #removed > 0 then
+        table.sort(added)
+        table.sort(removed)
+        local ok, err = pcall(self.rt.onRolesChanged, {
+            discordId = discordId,
+            guildId = guildId,
+            added = added,
+            removed = removed,
+            roles = Util.sortedKeys(current),
+        })
+        if not ok then
+            self.logger.error('a shepherd-discord:rolesChanged handler failed: ' .. tostring(err))
+        end
+    end
 end
 
 function Api:fetchUser(discordId)
@@ -521,6 +569,12 @@ end
 function Api:sweepCaches()
     for _, cache in pairs(self.caches) do
         cache:sweep()
+    end
+    local cutoff = self.rt.clock() - 24 * 3600 * 1000
+    for key, entry in pairs(self.knownRoles) do
+        if entry.seenAt < cutoff then
+            self.knownRoles[key] = nil
+        end
     end
 end
 

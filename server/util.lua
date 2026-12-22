@@ -109,6 +109,43 @@ function Util.escapeMarkdown(text)
     return (text:gsub('@', '@\u{200B}'))
 end
 
+function Util.isArray(value)
+    return type(value) == 'table' and (#value > 0 or next(value) == nil)
+end
+
+function Util.deepEqual(a, b)
+    if type(a) ~= 'table' or type(b) ~= 'table' then
+        return a == b
+    end
+    for k, v in pairs(a) do
+        if not Util.deepEqual(v, b[k]) then
+            return false
+        end
+    end
+    for k in pairs(b) do
+        if a[k] == nil then
+            return false
+        end
+    end
+    return true
+end
+
+-- Replace dst's contents with src's while keeping dst's nested map tables, so modules holding them see the change.
+function Util.replaceInto(dst, src)
+    for key in pairs(dst) do
+        if src[key] == nil then
+            dst[key] = nil
+        end
+    end
+    for key, value in pairs(src) do
+        if type(value) == 'table' and type(dst[key]) == 'table' and not Util.isArray(value) then
+            Util.replaceInto(dst[key], value)
+        else
+            dst[key] = value
+        end
+    end
+end
+
 function Util.urlEncode(text)
     return (
         tostring(text):gsub('[^A-Za-z0-9%-._~]', function(char)

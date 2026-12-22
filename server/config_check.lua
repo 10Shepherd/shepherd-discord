@@ -205,6 +205,19 @@ function ConfigCheck.normalize(raw)
             websiteLink = str(notInGuild.WebsiteLink, ''),
         },
     }
+    local adminCommand = type(raw.AdminCommand) == 'table' and raw.AdminCommand or {}
+    local roleWatch = type(raw.RoleWatch) == 'table' and raw.RoleWatch or {}
+    settings.command = {
+        enabled = bool(adminCommand.Enabled, true),
+        name = str(adminCommand.Name, 'shepherd'),
+    }
+    if not settings.command.name:match('^[A-Za-z0-9_%-]+$') then
+        errors[#errors + 1] = 'AdminCommand.Name may only contain letters, digits, _ and -'
+    end
+    settings.roleWatch = {
+        enabled = bool(roleWatch.Enabled, false),
+        intervalMs = number(roleWatch.IntervalSeconds, 300, 60, 86400) * 1000,
+    }
     settings.info = {
         enabled = bool(info.Enabled, true),
         name = str(info.Name, 'discordinfo'),
