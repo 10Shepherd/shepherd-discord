@@ -97,6 +97,7 @@ function ConfigCheck.normalize(raw)
     local settings = {
         debug = bool(raw.Debug, false),
         updateCheck = bool(raw.UpdateCheck, true),
+        locale = type(raw.Locale) == 'string' and raw.Locale ~= '' and raw.Locale or 'en',
         multiguild = bool(raw.Multiguild, false),
         guilds = {},
         guildIds = {}, -- primary first
@@ -172,6 +173,8 @@ function ConfigCheck.normalize(raw)
     local refresh = type(ace.RefreshCommand) == 'table' and ace.RefreshCommand or {}
     local autoRefresh = type(ace.AutoRefresh) == 'table' and ace.AutoRefresh or {}
     local notInGuild = type(ace.NotInGuild) == 'table' and ace.NotInGuild or {}
+    local logWebhook = type(ace.LogWebhook) == 'table' and ace.LogWebhook or {}
+    local info = type(raw.InfoCommand) == 'table' and raw.InfoCommand or {}
     settings.ace = {
         enabled = bool(ace.Enabled, false),
         mappings = normalizeMappings(ace.Mappings, errors),
@@ -188,6 +191,11 @@ function ConfigCheck.normalize(raw)
             notifyPlayer = bool(autoRefresh.NotifyPlayer, true),
         },
         afterSyncEvents = stringList(ace.AfterSyncEvents),
+        logWebhook = {
+            enabled = bool(logWebhook.Enabled, false),
+            username = str(logWebhook.Username, 'Permissions'),
+            includeJoinLeave = bool(logWebhook.IncludeJoinLeave, false),
+        },
         notInGuild = {
             action = notInGuild.Action == 'allow' and 'allow' or 'card',
             remindOnce = bool(notInGuild.RemindOncePerSession, true),
@@ -197,6 +205,13 @@ function ConfigCheck.normalize(raw)
             websiteLink = str(notInGuild.WebsiteLink, ''),
         },
     }
+    settings.info = {
+        enabled = bool(info.Enabled, true),
+        name = str(info.Name, 'discordinfo'),
+    }
+    if not settings.info.name:match('^[A-Za-z0-9_%-]+$') then
+        errors[#errors + 1] = 'InfoCommand.Name may only contain letters, digits, _ and -'
+    end
     if not settings.ace.refresh.name:match('^[A-Za-z0-9_%-]+$') then
         errors[#errors + 1] = 'AcePerms.RefreshCommand.Name may only contain letters, digits, _ and -'
     end

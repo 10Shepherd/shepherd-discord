@@ -16,13 +16,13 @@ local function text(value, size, weight)
     }
 end
 
-local function linkActions(discordLink, websiteLink)
+local function linkActions(discordLink, websiteLink, t)
     local actions = {}
     if Util.isHttpUrl(discordLink) then
-        actions[#actions + 1] = { type = 'Action.OpenUrl', title = 'Discord', url = discordLink }
+        actions[#actions + 1] = { type = 'Action.OpenUrl', title = t('BUTTON_DISCORD'), url = discordLink }
     end
     if Util.isHttpUrl(websiteLink) then
-        actions[#actions + 1] = { type = 'Action.OpenUrl', title = 'Website', url = websiteLink }
+        actions[#actions + 1] = { type = 'Action.OpenUrl', title = t('BUTTON_WEBSITE'), url = websiteLink }
     end
     return actions
 end
@@ -40,7 +40,7 @@ local function card(body, actions)
     return doc
 end
 
-function Cards.splash(splash)
+function Cards.splash(splash, t)
     local body = {}
     if Util.isHttpUrl(splash.headerImage) then
         body[#body + 1] = { type = 'Image', url = splash.headerImage, horizontalAlignment = 'Center' }
@@ -54,24 +54,22 @@ function Cards.splash(splash)
     if splash.subheading ~= '' then
         body[#body + 1] = text(splash.subheading)
     end
-    return card(body, linkActions(splash.discordLink, splash.websiteLink))
+    return card(body, linkActions(splash.discordLink, splash.websiteLink, t))
 end
 
-function Cards.notInGuild(options, reason)
-    local headline = reason == 'no_discord' and 'We could not detect Discord on your FiveM client.'
-        or 'You were not detected in our Discord!'
-    local hint = reason == 'no_discord'
-            and 'Open the Discord desktop app, then restart FiveM to link it. You can still press Play.'
-        or 'Please join using the button below, then press Play. Have fun!'
-    local actions = linkActions(options.discordLink, options.websiteLink)
+function Cards.notInGuild(options, reason, t)
+    local noDiscord = reason == 'no_discord'
+    local headline = t(noDiscord and 'CARD_NO_DISCORD_TITLE' or 'CARD_NOT_MEMBER_TITLE')
+    local hint = t(noDiscord and 'CARD_NO_DISCORD_HINT' or 'CARD_NOT_MEMBER_HINT')
+    local actions = linkActions(options.discordLink, options.websiteLink, t)
     table.insert(actions, 1, {
         type = 'Action.Submit',
-        title = 'Play',
+        title = t('BUTTON_PLAY'),
         id = Cards.PLAY_SUBMIT_ID,
         data = { submitId = Cards.PLAY_SUBMIT_ID },
     })
     return card({
-        text('Welcome to ' .. options.serverName, 'ExtraLarge', 'Bolder'),
+        text(t('CARD_WELCOME', { SERVER = options.serverName }), 'ExtraLarge', 'Bolder'),
         text(headline, 'Large', 'Bolder'),
         text(hint),
     }, actions)

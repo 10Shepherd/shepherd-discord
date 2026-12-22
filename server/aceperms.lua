@@ -45,6 +45,7 @@ function AcePerms.new(opts)
         api = opts.api,
         logger = opts.logger,
         rt = opts.runtime,
+        t = opts.t,
         tracked = {}, -- discordId -> { groups, touchedAt }
         busy = {},
         cooldowns = {},
@@ -83,11 +84,13 @@ function AcePerms:apply(discordId, desired, allowRemoval, context, playerName)
     local entry = self.tracked[discordId] or { groups = {} }
     local toAdd, toRemove = AcePerms.diff(entry.groups, desired)
     local principal = AcePerms.principal(discordId)
+    local added, removed = {}, {}
 
     for _, group in ipairs(toAdd) do
         if group:match(GROUP_PATTERN) then
             self.rt.executeCommand(('add_principal %s %s'):format(principal, group))
             entry.groups[group] = true
+            added[#added + 1] = group
             if self.settings.logChanges then
                 self.logger.info(('(%s) granted %s to %s'):format(context, group, playerName))
             end
@@ -97,6 +100,7 @@ function AcePerms:apply(discordId, desired, allowRemoval, context, playerName)
         for _, group in ipairs(toRemove) do
             self.rt.executeCommand(('remove_principal %s %s'):format(principal, group))
             entry.groups[group] = nil
+            removed[#removed + 1] = group
             if self.settings.logChanges then
                 self.logger.info(('(%s) revoked %s from %s'):format(context, group, playerName))
             end
@@ -105,7 +109,21 @@ function AcePerms:apply(discordId, desired, allowRemoval, context, playerName)
 
     entry.touchedAt = self.rt.clock()
     self.tracked[discordId] = next(entry.groups) and entry or nil
+    if (#added > 0 or #removed > 0) and self.rt.logChange then
+        self.rt.logChange({
+            discordId = discordId,
+            playerName = playerName,
+            context = context,
+            added = added,
+            removed = removed,
+        })
+    end
     return #toAdd > 0 or (allowRemoval and #toRemove > 0)
+end
+
+function AcePerms:groupsOf(discordId)
+    local entry = self.tracked[discordId]
+    return Util.sortedKeys(entry and entry.groups or {})
 end
 
 function AcePerms:revoke(discordId, context)
@@ -175,7 +193,7 @@ function AcePerms:sync(src, context)
         end
     end
     if changed and background and self.settings.autoRefresh.notifyPlayer then
-        self.rt.sendChat(src, 'Your permissions were updated to match your Discord roles.')
+        self.rt.sendChat(src, self.t('PERMISSIONS_UPDATED'))
     end
     return ok, reason, changed
 end
@@ -272,30 +290,30 @@ function AcePerms:onRefreshCommand(src, args)
 
     local discordId = Util.discordIdOf(src)
     if not discordId then
-        reply('^1Your Discord identifier was not found. Open Discord, then restart FiveM.')
+        reply(self.t('REFRESH_NO_DISCORD'))
         return
     end
     local now = self.rt.clock()
     local untilMs = self.cooldowns[discordId]
     if untilMs and untilMs > now then
-        reply(('^1You can refresh your permissions again in %d seconds.'):format(math.ceil((untilMs - now) / 1000)))
+        reply(self.t('REFRESH_COOLDOWN', { SECONDS = math.ceil((untilMs - now) / 1000) }))
         return
     end
     self.cooldowns[discordId] = now + self.settings.refresh.cooldownMs
 
     local ok, reason = self:sync(src, 'refresh')
     if ok then
-        reply('Your permissions have been ^2refreshed^7.')
+        reply(self.t('REFRESH_DONE'))
     elseif reason == 'not_member' then
-        reply('^1You are not a member of our Discord server, so no Discord permissions were granted.')
+        reply(self.t('REFRESH_NOT_MEMBER'))
     else
         self.cooldowns[discordId] = nil
-        reply('^1Discord could not be reached. Your permissions were not changed; try again shortly.')
+        reply(self.t('REFRESH_UNAVAILABLE'))
     end
 end
 
 function AcePerms:onConnecting(src, deferrals)
-    deferrals.update('Checking your Discord roles...')
+    deferrals.update(self.t('CHECKING_ROLES'))
     local ok, reason = self:sync(src, 'playerConnecting')
     if ok or self.settings.notInGuild.action == 'allow' then
         deferrals.done()
@@ -317,7 +335,7 @@ function AcePerms:onConnecting(src, deferrals)
     end
 
     local clicked = false
-    local card = self.rt.json.encode(Cards.notInGuild(self.settings.notInGuild, reason))
+    local card = self.rt.json.encode(Cards.notInGuild(self.settings.notInGuild, reason, self.t))
     deferrals.presentCard(card, function(data)
         if type(data) == 'table' and data.submitId == Cards.PLAY_SUBMIT_ID then
             clicked = true

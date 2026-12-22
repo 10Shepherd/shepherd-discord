@@ -3,7 +3,7 @@ local VERSION = GetResourceMetadata(RESOURCE, 'version', 0) or '0.0.0'
 local REPOSITORY = GetResourceMetadata(RESOURCE, 'repository', 0) or ''
 
 local Util, Http, Api, AcePerms, Cards = Shepherd.Util, Shepherd.Http, Shepherd.Api, Shepherd.AcePerms, Shepherd.Cards
-local Version = Shepherd.Version
+local Version, LogWebhook, Locale = Shepherd.Version, Shepherd.LogWebhook, Shepherd.Locale
 
 local settings, errors, warnings = Shepherd.ConfigCheck.normalize(Config)
 local logger = Util.newLogger(RESOURCE, settings.debug)
@@ -13,6 +13,19 @@ for _, message in ipairs(warnings) do
 end
 for _, message in ipairs(errors) do
     logger.error('config: ' .. message)
+end
+
+local locale = Locale.new(settings.locale)
+if not locale.known then
+    logger.warn(
+        ('Locale %q not found (available: %s); using English'):format(
+            settings.locale,
+            table.concat(Locale.available(), ', ')
+        )
+    )
+end
+local function t(key, vars)
+    return locale:t(key, vars)
 end
 
 local token = GetConvar('shepherd_discord_token', '')
@@ -176,7 +189,7 @@ if configured then
 end
 
 if settings.splash.enabled then
-    local cardJson = json.encode(Cards.splash(settings.splash))
+    local cardJson = json.encode(Cards.splash(settings.splash, t))
     AddEventHandler('playerConnecting', function(_, _, deferrals)
         local src = source
         deferrals.defer()
@@ -193,23 +206,52 @@ end
 if configured and settings.ace.enabled then
     local CONNECT_GRACE_MS = 10 * 60 * 1000 -- covers time spent in the queue
 
+    -- Join/leave grants happen every session; by default only in-game changes are posted.
+    local JOIN_LEAVE =
+        { playerConnecting = true, playerJoining = true, playerDropped = true, sweep = true, resourceStop = true }
+    local logChange
+    local logUrl = GetConvar('shepherd_discord_log_webhook', '')
+    if settings.ace.logWebhook.enabled then
+        if LogWebhook.isValidUrl(logUrl) then
+            logger.addSecret(logUrl)
+            local hook = LogWebhook.new({
+                url = logUrl,
+                username = settings.ace.logWebhook.username,
+                logger = logger,
+                runtime = { send = PerformHttpRequest, json = json, sleep = Wait, createThread = CreateThread },
+            })
+            logChange = function(change)
+                if settings.ace.logWebhook.includeJoinLeave or not JOIN_LEAVE[change.context] then
+                    hook:post(change)
+                end
+            end
+        else
+            logger.warn(
+                'AcePerms.LogWebhook.Enabled is true but the shepherd_discord_log_webhook convar is missing or not a Discord webhook URL'
+            )
+        end
+    end
+
     local ace = AcePerms.new({
         settings = settings.ace,
         api = api,
         logger = logger,
+        t = t,
         runtime = {
             executeCommand = ExecuteCommand,
             triggerEvent = TriggerEvent,
             sendChat = function(src, message)
-                TriggerClientEvent('chat:addMessage', src, { args = { 'Permissions', message } })
+                TriggerClientEvent('chat:addMessage', src, { args = { t('CHAT_AUTHOR'), message } })
             end,
             clock = GetGameTimer,
             sleep = Wait,
             getPlayers = GetPlayers,
             getPlayerName = GetPlayerName,
             json = json,
+            logChange = logChange,
         },
     })
+    Shepherd.ace = ace
 
     if settings.ace.syncOnConnect then
         AddEventHandler('playerConnecting', function(_, _, deferrals)
@@ -285,4 +327,65 @@ if not (configured and settings.ace.enabled) then
     exports('RefreshPermissions', function()
         return false
     end)
+end
+
+local function onInfoCommand(src, args)
+    local function reply(message)
+        if src == 0 then
+            print(message)
+        else
+            TriggerClientEvent('chat:addMessage', src, { args = { 'Discord', message } })
+        end
+    end
+    local target = Util.playerSource(args[1])
+    if not target or not GetPlayerName(target) then
+        reply(('usage: %s <server id>'):format(settings.info.name))
+        return
+    end
+    local discordId = Util.discordIdOf(target)
+    reply(('#%d %s | discord: %s'):format(target, Util.safeName(GetPlayerName(target)), discordId or 'not linked'))
+    if not discordId then
+        return
+    end
+
+    api:ClearCache(discordId)
+    local result = api:rolesResult(target)
+    if not result.ok then
+        reply(
+            ('roles: %s'):format(
+                result.reason == 'not_member' and 'not in the Discord server'
+                    or ('unavailable (' .. tostring(result.reason) .. ')')
+            )
+        )
+    else
+        local member = api:GetDiscordMember(target) or {}
+        local names = {}
+        for name, id in pairs(api:GetGuildRoleList() or {}) do
+            names[id] = name
+        end
+        local roles = {}
+        for _, id in ipairs(result.roles) do
+            roles[#roles + 1] = names[id] or id
+        end
+        table.sort(roles)
+        reply(
+            ('user: %s | nickname: %s | joined: %s | boosting: %s'):format(
+                Util.safeName(member.username or '?'),
+                Util.safeName(member.nickname or '-'),
+                tostring(member.joinedAt or '?'):sub(1, 10),
+                member.boostingSince and tostring(member.boostingSince):sub(1, 10) or 'no'
+            )
+        )
+        reply('roles: ' .. (#roles > 0 and table.concat(roles, ', ') or 'none'))
+    end
+    if Shepherd.ace then
+        local groups = Shepherd.ace:groupsOf(discordId)
+        reply('ACE groups: ' .. (#groups > 0 and table.concat(groups, ', ') or 'none'))
+    else
+        reply('ACE groups: sync is off')
+    end
+end
+
+if configured and settings.info.enabled then
+    RegisterCommand(settings.info.name, onInfoCommand, true)
 end

@@ -1,5 +1,7 @@
 # shepherd-discord
 
+[![Lint](https://github.com/10Shepherd/shepherd-discord/actions/workflows/lint.yml/badge.svg)](https://github.com/10Shepherd/shepherd-discord/actions/workflows/lint.yml)
+
 Server-side Discord integration for FiveM: a cached, rate-limit-aware Discord REST API for other resources, plus optional Discord role → ACE group sync.
 
 This is a remake of [Badger_Discord_API](https://github.com/JaredScar/Badger_Discord_API) and [DiscordAcePerms](https://github.com/JaredScar/DiscordAcePerms) by JaredScar, merged into one resource. It is an independent rewrite. It is **not** official, and it is not endorsed by or affiliated with the original author. See [Credits and license](#credits-and-license).
@@ -23,6 +25,9 @@ This is a remake of [Badger_Discord_API](https://github.com/JaredScar/Badger_Dis
   - It revokes grants when the last session for that Discord ID leaves, on a periodic sweep of abandoned connections, and when the resource stops.
 - **"Join our Discord" card** (optional). Players who aren't in the guild see a card with a Play button.
 - **Welcome splash card** (optional). It shows while players connect.
+- **Permission log channel** (optional). Every in-game permission change (a role added or removed in Discord, a `/refreshPerms`) is posted to a Discord channel through a webhook, naming the player and the groups granted or revoked.
+- **`discordinfo <id>`** staff command. Shows a player's Discord account, nickname, join date, boost status, roles and current ACE groups, read fresh from Discord. Handy when someone says their permissions are wrong.
+- **Translations.** Player-facing text comes in English, German, French and Spanish, and you can add your own language.
 - **Update notice** (optional, on by default). At start it asks GitHub once whether a newer release exists and logs a line if so.
 - **Server only.** The manifest declares `server_only 'yes'`. There is no client script and no net event, so nothing can be spoofed from a client.
 
@@ -56,6 +61,17 @@ This is a remake of [Badger_Discord_API](https://github.com/JaredScar/Badger_Dis
    add_ace resource.shepherd-discord command.add_principal allow
    add_ace resource.shepherd-discord command.remove_principal allow
    ```
+
+   To post permission changes to a Discord channel, create a webhook for that channel (Channel settings → Integrations → Webhooks), set `AcePerms.LogWebhook.Enabled = true`, and add its URL. Keep it secret, like the token:
+
+   ```cfg
+   set shepherd_discord_log_webhook "https://discord.com/api/webhooks/<id>/<token>"
+   ```
+6. Let staff use `discordinfo` in game (the server console can always use it):
+
+   ```cfg
+   add_ace group.admin command.discordinfo allow
+   ```
 5. Edit `config.lua`. At minimum, set `GuildId`.
 
 ## Discord setup
@@ -82,11 +98,13 @@ Everything is in `config.lua`. The resource validates it when it starts:
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `GuildId` | `''` | Primary guild ID (**required**). |
+| `Locale` | `'en'` | Language for player-facing text: `en`, `de`, `fr`, `es`, or one you add. See [Languages](#languages). |
 | `Multiguild` | `false` | Merge roles from all guilds when `GetDiscordRoles` is called without a guild. |
 | `Guilds` | `{}` | `name = 'guildId'` for extra guilds. |
 | `RoleAliases` | `{}` | `Alias = 'roleId'`, usable anywhere a role is accepted. |
 | `Debug` | `false` | Extra logging. |
 | `UpdateCheck` | `true` | At start, ask GitHub once for the latest release and log if it is newer. |
+| `InfoCommand.Enabled` / `.Name` | `true`, `'discordinfo'` | Staff lookup command. Restricted: grant `command.<Name>` with `add_ace`. |
 | `Cache.MemberSeconds` / `UserSeconds` / `GuildSeconds` / `RoleListSeconds` | 60 / 300 / 60 / 300 | Cache lifetimes. `0` disables that cache. |
 | `Http.TimeoutSeconds` | `10` | Per-request timeout. |
 | `Http.MaxRetries` | `2` | Retries for 429, 5xx and network errors. |
@@ -98,6 +116,7 @@ Everything is in `config.lua`. The resource validates it when it starts:
 | `AcePerms.SyncOnConnect` | `true` | Sync during `playerConnecting`. |
 | `AcePerms.RefreshCommand` | enabled, `refreshPerms`, 600 s | Player self-refresh command and its cooldown. |
 | `AcePerms.AutoRefresh` | enabled, 300 s, notify | Live updates. `Enabled`, `IntervalSeconds` (minimum 60), `NotifyPlayer` (chat message when their groups change). |
+| `AcePerms.LogWebhook` | disabled | `Enabled`, `Username` (`'Permissions'`), `IncludeJoinLeave` (`false`). Posts changes to the `shepherd_discord_log_webhook` URL. By default only in-game changes are posted; `IncludeJoinLeave = true` also posts the grant when a player joins and the revoke when they leave, which is one message per session. |
 | `AcePerms.AfterSyncEvents` | `{ 'vMenu:RequestPermissions' }` | Local server events triggered with the player's server ID after each successful sync. |
 | `AcePerms.NotInGuild` | `card` | `Action = 'card'` or `'allow'`. `RemindOncePerSession`, `CardTimeoutSeconds`, `ServerName`, `DiscordLink`, `WebsiteLink`. |
 
@@ -147,6 +166,14 @@ The optional `guild` argument is a name from `Config.Guilds` or a configured gui
 Commands:
 
 - `/refreshPerms`, when ACE sync is enabled; the name is configurable. A player refreshes their own groups, subject to the cooldown. From the server console, use `refreshPerms <serverId>`.
+- `discordinfo <serverId>`, restricted; the name is configurable. Prints, for example:
+
+  ```
+  #3 Shep | discord: 111111111111111111
+  user: sheep | nickname: Shep | joined: 2025-05-01 | boosting: no
+  roles: Member, Moderator
+  ACE groups: group.member, group.mod
+  ```
 
 Events:
 
@@ -205,8 +232,25 @@ Cost: one Discord request per online player per interval. At 300 seconds that's 
 
 Instant push updates would need a permanent Discord gateway (websocket) connection, which the FiveM Lua runtime doesn't provide, so polling is used.
 
+## Languages
+
+Player-facing text lives in `locales/`: English (`en`), German (`de`), French (`fr`) and Spanish (`es`). Pick one with `Locale` in `config.lua`. An unknown code falls back to English, with a warning in the console. Console logs and staff command output stay in English.
+
+The German, French and Spanish files were written without a native speaker's review. Corrections are welcome.
+
+To add a language:
+
+1. Copy `locales/en.lua` to `locales/<code>.lua`, for example `locales/pt.lua`.
+2. Change `Shepherd.Locales.en` to `Shepherd.Locales.pt` and translate the text. Keep every `{PLACEHOLDER}` and `^` colour code as it is.
+3. Add `'locales/pt.lua',` to `server_scripts` in `fxmanifest.lua`, next to the other locales.
+4. Set `Locale = 'pt'`.
+
+Any key you leave out falls back to English.
+
 ## Security notes
 
+- The log webhook URL is a secret too. It is read only from the `shepherd_discord_log_webhook` convar, must be a `discord.com` webhook URL, and is scrubbed from logs. Posts mention the player (`<@id>`) without pinging anyone.
+- `discordinfo` is registered as restricted, so only principals you grant `command.discordinfo` can use it.
 - The bot token is read only from the `shepherd_discord_token` convar.
   - It is never written to `config.lua`. A token found in `config.lua` is ignored, with a warning.
   - It is never sent anywhere but `discord.com`.

@@ -3,6 +3,8 @@
 Config = {
     GuildId = '',
 
+    Locale = 'en', -- en, de, fr, es; add your own in locales/ and list it in fxmanifest.lua
+
     -- Multiguild merges roles from every guild below when no guild is given.
     Multiguild = false,
     Guilds = {
@@ -15,6 +17,12 @@ Config = {
 
     Debug = false,
     UpdateCheck = true, -- log when a newer GitHub release exists
+
+    -- Restricted: add_ace group.admin command.discordinfo allow. Usage: discordinfo <server id>
+    InfoCommand = {
+        Enabled = true,
+        Name = 'discordinfo',
+    },
 
     Cache = {
         MemberSeconds = 60,
@@ -62,6 +70,13 @@ Config = {
         },
 
         AfterSyncEvents = { 'vMenu:RequestPermissions' },
+
+        -- Webhook URL goes in server.cfg: set shepherd_discord_log_webhook "URL"
+        LogWebhook = {
+            Enabled = false,
+            Username = 'Permissions',
+            IncludeJoinLeave = false, -- also log the grant on join and revoke on leave
+        },
 
         NotInGuild = {
             Action = 'card', -- 'card' or 'allow'

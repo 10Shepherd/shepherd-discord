@@ -103,6 +103,12 @@ function Util.safeName(name)
     return Util.truncate(text, 64)
 end
 
+function Util.escapeMarkdown(text)
+    text = Util.truncate((tostring(text):gsub('[\r\n]', ' ')), 100)
+    text = text:gsub('([\\`*_~|>#%[%]%(%)])', '\\%1')
+    return (text:gsub('@', '@\u{200B}'))
+end
+
 function Util.urlEncode(text)
     return (
         tostring(text):gsub('[^A-Za-z0-9%-._~]', function(char)
