@@ -14,6 +14,7 @@ Config = {
     },
 
     Debug = false,
+    UpdateCheck = true, -- log when a newer GitHub release exists
 
     Cache = {
         MemberSeconds = 60,

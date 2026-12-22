@@ -96,6 +96,7 @@ function ConfigCheck.normalize(raw)
 
     local settings = {
         debug = bool(raw.Debug, false),
+        updateCheck = bool(raw.UpdateCheck, true),
         multiguild = bool(raw.Multiguild, false),
         guilds = {},
         guildIds = {}, -- primary first

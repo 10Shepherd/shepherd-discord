@@ -7,6 +7,7 @@ This is a remake of [Badger_Discord_API](https://github.com/JaredScar/Badger_Dis
 ## Features
 
 - **Discord lookups** for a player's roles, nickname, username and avatar, and for a guild's name, description, icon, splash, member count, online count and role list.
+- **Role checks.** `HasRole(src, 'Staff')` answers the most common question in one call, and `GetDiscordMember(src)` returns the whole member profile, including the date they joined and whether they boost the server.
 - **Role resolution.** A role can be given as an ID, a configured alias or an exact role name. Duplicate role names resolve deterministically: the role highest in the hierarchy wins.
 - **Member changes**: set the nickname, add, remove or replace roles, and move or disconnect from voice. Each one can carry an audit-log reason. Each returns `true` or `false`.
 - **Multiguild.** You can address extra guilds by name. `GetDiscordRoles(src)` can merge roles from every configured guild.
@@ -22,6 +23,7 @@ This is a remake of [Badger_Discord_API](https://github.com/JaredScar/Badger_Dis
   - It revokes grants when the last session for that Discord ID leaves, on a periodic sweep of abandoned connections, and when the resource stops.
 - **"Join our Discord" card** (optional). Players who aren't in the guild see a card with a Play button.
 - **Welcome splash card** (optional). It shows while players connect.
+- **Update notice** (optional, on by default). At start it asks GitHub once whether a newer release exists and logs a line if so.
 - **Server only.** The manifest declares `server_only 'yes'`. There is no client script and no net event, so nothing can be spoofed from a client.
 
 ## Requirements and supported versions
@@ -84,6 +86,7 @@ Everything is in `config.lua`. The resource validates it when it starts:
 | `Guilds` | `{}` | `name = 'guildId'` for extra guilds. |
 | `RoleAliases` | `{}` | `Alias = 'roleId'`, usable anywhere a role is accepted. |
 | `Debug` | `false` | Extra logging. |
+| `UpdateCheck` | `true` | At start, ask GitHub once for the latest release and log if it is newer. |
 | `Cache.MemberSeconds` / `UserSeconds` / `GuildSeconds` / `RoleListSeconds` | 60 / 300 / 60 / 300 | Cache lifetimes. `0` disables that cache. |
 | `Http.TimeoutSeconds` | `10` | Per-request timeout. |
 | `Http.MaxRetries` | `2` | Retries for 429, 5xx and network errors. |
@@ -123,6 +126,8 @@ The optional `guild` argument is a name from `Config.Guilds` or a configured gui
 | --- | --- |
 | `GetDiscordRoles(src, guild?)` | Array of role ID strings, or `nil` (no Discord, not a member, or Discord unavailable). |
 | `GetDiscordRolesResult(src, guild?)` | `{ ok = true, roles = {...}, discordId }` or `{ ok = false, reason }`. `reason` is `no_discord`, `not_member`, `unknown_guild`, `unavailable`, `rate_limited`, `unauthorized`, `forbidden` or `not_configured`. |
+| `HasRole(src, role, guild?)` | `true` if the player has the role. `role` is an ID, alias or name, or a list of them (`true` if they have **any**). `false` when Discord can't be read. |
+| `GetDiscordMember(src, guild?)` | `{ id, guildId, username, globalName, nickname, roles, joinedAt, boostingSince, avatar }`, or `nil`. `joinedAt` and `boostingSince` are ISO 8601 strings; `boostingSince` is `nil` for non-boosters. `avatar` is the guild avatar if set, otherwise the account avatar. |
 | `GetRoleIdFromRoleName(name, guild?)` | Role ID string, or `nil`. |
 | `FetchRoleID(role, guild?)` | Resolves an ID, alias or role name: given guild first, then the primary guild. |
 | `CheckEqual(role1, role2, guild?)` | `true` if both resolve to the same role. |
@@ -152,6 +157,14 @@ Events:
 
 ```lua
 local discord = exports['shepherd-discord']
+
+RegisterCommand('staffonly', function(src)
+    if not discord:HasRole(src, { 'Staff', 'Admin' }) then
+        return
+    end
+    local member = discord:GetDiscordMember(src)
+    print(('%s joined Discord on %s'):format(member.nickname or member.username, member.joinedAt))
+end, false)
 
 RegisterCommand('whoami', function(src)
     local result = discord:GetDiscordRolesResult(src)
@@ -202,7 +215,8 @@ Instant push updates would need a permanent Discord gateway (websocket) connecti
 - Exports are callable by any server resource you run, and that includes the role- and nickname-changing ones. Only install resources you trust.
 - ACE group names are validated before they reach `ExecuteCommand`, and Discord IDs are digit-only.
 - Adaptive cards are built with `json.encode`, and only `http(s)` links are included, so configured text cannot break or inject card JSON.
-- The upstream version checker, which made a request to GitHub on every start, and the promotional chat and console messages have been removed.
+- The promotional chat and console messages of the original have been removed.
+- The update check (`UpdateCheck`) sends one anonymous `GET` to `api.github.com` at start. It sends no server or player data, and it can be turned off.
 
 ## Troubleshooting
 

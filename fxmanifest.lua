@@ -12,6 +12,7 @@ server_only 'yes'
 server_scripts {
     'config.lua',
     'server/util.lua',
+    'server/version.lua',
     'server/cache.lua',
     'server/config_check.lua',
     'server/http.lua',

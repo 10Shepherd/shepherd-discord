@@ -3,6 +3,7 @@ local VERSION = GetResourceMetadata(RESOURCE, 'version', 0) or '0.0.0'
 local REPOSITORY = GetResourceMetadata(RESOURCE, 'repository', 0) or ''
 
 local Util, Http, Api, AcePerms, Cards = Shepherd.Util, Shepherd.Http, Shepherd.Api, Shepherd.AcePerms, Shepherd.Cards
+local Version = Shepherd.Version
 
 local settings, errors, warnings = Shepherd.ConfigCheck.normalize(Config)
 local logger = Util.newLogger(RESOURCE, settings.debug)
@@ -28,9 +29,22 @@ if not configured then
     logger.error('Discord features are disabled until the configuration errors above are fixed')
 end
 
+local userAgent = ('DiscordBot (%s, %s)'):format(REPOSITORY ~= '' and REPOSITORY or RESOURCE, VERSION)
+
+if settings.updateCheck then
+    Version.check({
+        repository = REPOSITORY,
+        current = VERSION,
+        userAgent = userAgent,
+        send = PerformHttpRequest,
+        json = json,
+        logger = logger,
+    })
+end
+
 local http = Http.new({
     token = configured and token or nil,
-    userAgent = ('DiscordBot (%s, %s)'):format(REPOSITORY ~= '' and REPOSITORY or RESOURCE, VERSION),
+    userAgent = userAgent,
     timeoutMs = settings.http.timeoutMs,
     maxRetries = settings.http.maxRetries,
     maxRateLimitWaitMs = settings.http.maxRateLimitWaitMs,
@@ -78,6 +92,12 @@ export('FetchRoleID', function(role, guild)
 end)
 export('CheckEqual', function(role1, role2, guild)
     return api:CheckEqual(role1, role2, guild)
+end)
+exports('HasRole', function(src, roles, guild)
+    return configured and api:HasRole(src, roles, guild) or false
+end)
+export('GetDiscordMember', function(src, guild)
+    return api:GetDiscordMember(src, guild)
 end)
 export('GetDiscordAvatar', function(src)
     return api:GetDiscordAvatar(src)

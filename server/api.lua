@@ -251,6 +251,59 @@ function Api:GetDiscordName(src)
     return user.username .. '#' .. discriminator
 end
 
+function Api:HasRole(src, roles, guild)
+    local owned = self:GetDiscordRoles(src, guild)
+    if not owned then
+        return false
+    end
+    local has = {}
+    for _, id in ipairs(owned) do
+        has[id] = true
+    end
+    for _, ref in ipairs(type(roles) == 'table' and roles or { roles }) do
+        local id = self:FetchRoleID(ref, guild)
+        if id and has[id] then
+            return true
+        end
+    end
+    return false
+end
+
+function Api:GetDiscordMember(src, guild)
+    local discordId = Util.discordIdOf(src)
+    local guildId = discordId and self:resolveGuild(guild)
+    if not guildId then
+        return nil
+    end
+    local member = self:fetchMember(discordId, guildId)
+    if type(member) ~= 'table' then
+        return nil
+    end
+    local user = type(member.user) == 'table' and member.user or {}
+    local roles = {}
+    for _, id in ipairs(type(member.roles) == 'table' and member.roles or {}) do
+        local roleId = Util.snowflake(id)
+        if roleId then
+            roles[#roles + 1] = roleId
+        end
+    end
+    local function text(value)
+        return type(value) == 'string' and value or nil
+    end
+    return {
+        id = discordId,
+        guildId = guildId,
+        username = text(user.username),
+        globalName = text(user.global_name),
+        nickname = text(member.nick),
+        roles = roles,
+        joinedAt = text(member.joined_at),
+        boostingSince = text(member.premium_since),
+        avatar = imageUrl(('guilds/%s/users'):format(guildId), discordId, member.avatar, true)
+            or imageUrl('avatars', discordId, user.avatar, true),
+    }
+end
+
 function Api:GetDiscordAvatar(src)
     local discordId = Util.discordIdOf(src)
     local user = discordId and self:fetchUser(discordId)
