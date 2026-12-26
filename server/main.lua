@@ -343,7 +343,7 @@ if not (configured and settings.ace.enabled) then
     end)
 end
 
-local function onInfoCommand(src, args, reply)
+local function onInfoCommand(args, reply)
     local target = Util.playerSource(args[1])
     if not target or not GetPlayerName(target) then
         reply(('usage: %s <server id>'):format(settings.info.name))
@@ -396,7 +396,7 @@ end
 if configured and settings.info.enabled then
     RegisterCommand(settings.info.name, function(src, args)
         local reply, send = Util.replier(src, 'Discord')
-        onInfoCommand(src, args, reply)
+        onInfoCommand(args, reply)
         send()
     end, true)
 end
