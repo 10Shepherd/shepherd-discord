@@ -407,4 +407,6 @@ To check your setup on your own server:
 - [Badger_Discord_API](https://github.com/JaredScar/Badger_Discord_API), MIT, © 2020 Jared Scarito
 - [DiscordAcePerms](https://github.com/JaredScar/DiscordAcePerms), MIT, © 2019 Jared
 
-They were used as behavioural references; this code is a rewrite. The project is not affiliated with or endorsed by the original author. It is released under the MIT License, and `LICENSE` includes the upstream copyright notices.
+They were used as behavioural references; this code is a rewrite. The project is not affiliated with or endorsed by the original author. It is released under the MIT License with the Commons Clause, and [LICENSE](LICENSE) includes the upstream copyright notices.
+
+Running this on a server that takes donations is allowed. Selling the script itself, or a modified version of it, is not.
