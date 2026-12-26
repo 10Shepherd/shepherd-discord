@@ -55,6 +55,7 @@ This is a remake of [Badger_Discord_API](https://github.com/JaredScar/Badger_Dis
 
    ```cfg
    set shepherd_discord_token "YOUR_BOT_TOKEN"
+   ensure ox_lib             # shows this resource's in-game messages
    ensure shepherd-discord
    ```
 
@@ -123,7 +124,7 @@ Everything is in `config.lua`. The resource validates it when it starts:
 | `AcePerms.LogChanges` | `true` | Print every grant and revoke. |
 | `AcePerms.SyncOnConnect` | `true` | Sync during `playerConnecting`. |
 | `AcePerms.RefreshCommand` | enabled, `refreshPerms`, 600 s | Player self-refresh command and its cooldown. |
-| `AcePerms.AutoRefresh` | enabled, 300 s, notify | Live updates. `Enabled`, `IntervalSeconds` (minimum 60), `NotifyPlayer` (chat message when their groups change). |
+| `AcePerms.AutoRefresh` | enabled, 300 s, notify | Live updates. `Enabled`, `IntervalSeconds` (minimum 60), `NotifyPlayer` (notification when their groups change). |
 | `AcePerms.LogWebhook` | disabled | `Enabled`, `Username` (`'Permissions'`), `IncludeJoinLeave` (`false`). Posts changes to the `shepherd_discord_log_webhook` URL. By default only in-game changes are posted; `IncludeJoinLeave = true` also posts the grant when a player joins and the revoke when they leave, which is one message per session. |
 | `AcePerms.AfterSyncEvents` | `{ 'vMenu:RequestPermissions' }` | Local server events triggered with the player's server ID after each successful sync. |
 | `AcePerms.NotInGuild` | `card` | `Action = 'card'` or `'allow'`. `RemindOncePerSession`, `CardTimeoutSeconds`, `ServerName`, `DiscordLink`, `WebsiteLink`. |
@@ -266,7 +267,7 @@ It checks:
 With `AcePerms.AutoRefresh.Enabled` (the default), the resource re-reads every online player's Discord roles every `IntervalSeconds`, spaced one second apart, and applies the difference immediately:
 
 - Groups for newly gained roles are added with `add_principal`, and groups for removed roles are taken away with `remove_principal`. ACE checks see the change at once.
-- The `AfterSyncEvents` (by default `vMenu:RequestPermissions`) fire, and the player gets a chat message, **only when their groups actually changed**. A quiet cycle is invisible.
+- The `AfterSyncEvents` (by default `vMenu:RequestPermissions`) fire, and the player gets a notification, **only when their groups actually changed**. A quiet cycle is invisible.
 - If Discord is unreachable during a cycle, nothing is revoked; the next cycle tries again.
 - With Multiguild, if one guild can't be read, nothing is revoked for that cycle, since roles from that guild may be missing.
 - When a player finishes joining, their groups are checked again if they were removed while waiting in a long queue.

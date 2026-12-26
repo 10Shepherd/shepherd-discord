@@ -255,7 +255,7 @@ if configured and settings.ace.enabled then
             executeCommand = ExecuteCommand,
             triggerEvent = TriggerEvent,
             sendChat = function(src, message)
-                TriggerClientEvent('chat:addMessage', src, { args = { t('CHAT_AUTHOR'), message } })
+                Util.notify(src, t('CHAT_AUTHOR'), message)
             end,
             clock = GetGameTimer,
             sleep = Wait,
@@ -343,14 +343,7 @@ if not (configured and settings.ace.enabled) then
     end)
 end
 
-local function onInfoCommand(src, args)
-    local function reply(message)
-        if src == 0 then
-            print(message)
-        else
-            TriggerClientEvent('chat:addMessage', src, { args = { 'Discord', message } })
-        end
-    end
+local function onInfoCommand(src, args, reply)
     local target = Util.playerSource(args[1])
     if not target or not GetPlayerName(target) then
         reply(('usage: %s <server id>'):format(settings.info.name))
@@ -401,7 +394,11 @@ local function onInfoCommand(src, args)
 end
 
 if configured and settings.info.enabled then
-    RegisterCommand(settings.info.name, onInfoCommand, true)
+    RegisterCommand(settings.info.name, function(src, args)
+        local reply, send = Util.replier(src, 'Discord')
+        onInfoCommand(src, args, reply)
+        send()
+    end, true)
 end
 
 -- Keeps GetDiscordStatus current: re-checks every 30 s while Discord is down, and once a minute when idle.
@@ -577,21 +574,18 @@ end
 
 local LEVEL_STYLE = { ok = '^2[ OK ]^7 ', warn = '^3[WARN]^7 ', fail = '^1[FAIL]^7 ' }
 
-local function onAdminCommand(src, args)
-    local function reply(message)
-        if src == 0 then
-            print(message)
-        else
-            TriggerClientEvent('chat:addMessage', src, { args = { 'Shepherd', message } })
-        end
-    end
+local function onAdminCommand(src, args, reply, send)
     local action = tostring(args[1] or ''):lower()
     if action == 'check' then
         reply('running health check...')
+        send() -- the check takes a while
         local counts = { ok = 0, warn = 0, fail = 0 }
         for _, line in ipairs(runHealthCheck()) do
             counts[line.level] = (counts[line.level] or 0) + 1
-            reply((LEVEL_STYLE[line.level] or '') .. line.text)
+            -- Passed checks would fill a player's screen, so they only get the count
+            if src == 0 or line.level ~= 'ok' then
+                reply((LEVEL_STYLE[line.level] or '') .. line.text)
+            end
         end
         reply(('done: %d ok, %d warnings, %d failures'):format(counts.ok, counts.warn, counts.fail))
     elseif action == 'reload' then
@@ -613,5 +607,9 @@ local function onAdminCommand(src, args)
 end
 
 if settings.command.enabled then
-    RegisterCommand(settings.command.name, onAdminCommand, true)
+    RegisterCommand(settings.command.name, function(src, args)
+        local reply, send = Util.replier(src, 'Shepherd')
+        onAdminCommand(src, args, reply, send)
+        send()
+    end, true)
 end

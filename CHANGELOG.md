@@ -2,6 +2,11 @@
 
 All notable changes to shepherd-discord. Versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+- In-game messages are ox_lib notifications in the top right corner instead of chat messages. Command output with several lines comes as one notification. Players need ox_lib running to see them.
+
 ## 1.3.0
 
 ### Added
