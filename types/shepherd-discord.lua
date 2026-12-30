@@ -161,6 +161,41 @@ function ShepherdDiscord:SetRoles(src, roles, reason, guild) end
 ---@return boolean
 function ShepherdDiscord:ChangeDiscordVoice(src, channelId, reason, guild) end
 
+---Gives a role that is removed by itself. Calling it again changes the end time.
+---@param target integer|string server ID or Discord ID
+---@param role string
+---@param hours number
+---@param reason? string
+---@param guild? string
+---@return boolean ok
+---@return integer|string endsAtOrReason
+function ShepherdDiscord:AddTempRole(target, role, hours, reason, guild) end
+
+---@param target integer|string server ID or Discord ID
+---@param role string
+---@param guild? string
+---@return boolean ok
+---@return string|nil reason
+function ShepherdDiscord:RemoveTempRole(target, role, guild) end
+
+---@param target? integer|string server ID or Discord ID; nil lists everyone's
+---@return { discordId: string, guildId: string, roleId: string, role: string, expires: integer, by: string, reason: string }[]
+function ShepherdDiscord:GetTempRoles(target) end
+
+---For ban scripts other than txAdmin. Needs BanRole.Enabled.
+---Gives BanRole.TemporaryRole if that is set and expires is given, otherwise BanRole.Role.
+---@param target integer|string server ID or Discord ID
+---@param banId string|integer
+---@param expires? integer unix time, nil for permanent
+---@param reason? string
+---@return boolean
+function ShepherdDiscord:SetBanRole(target, banId, expires, reason) end
+
+---@param target integer|string server ID or Discord ID
+---@param banId string|integer
+---@return boolean known
+function ShepherdDiscord:ClearBanRole(target, banId) end
+
 ---Re-syncs one online player's ACE groups now.
 ---@param src integer
 ---@return boolean

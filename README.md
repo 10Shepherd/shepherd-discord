@@ -2,44 +2,32 @@
 
 [![Lint](https://github.com/10Shepherd/shepherd-discord/actions/workflows/lint.yml/badge.svg)](https://github.com/10Shepherd/shepherd-discord/actions/workflows/lint.yml)
 
-Server-side Discord integration for FiveM: a cached, rate-limit-aware Discord REST API for other resources, plus optional Discord role → ACE group sync.
+Server-side Discord integration for FiveM: a cached, rate-limit-aware Discord REST API for other resources, plus optional Discord role to ACE group sync.
 
 This is a remake of [Badger_Discord_API](https://github.com/JaredScar/Badger_Discord_API) and [DiscordAcePerms](https://github.com/JaredScar/DiscordAcePerms) by JaredScar, merged into one resource. It is an independent rewrite. It is **not** official, and it is not endorsed by or affiliated with the original author. See [Credits and license](#credits-and-license).
 
 ## Features
 
-- **Discord lookups** for a player's roles, nickname, username and avatar, and for a guild's name, description, icon, splash, member count, online count and role list.
-- **Role checks.** `HasRole(src, 'Staff')` answers the most common question in one call, and `GetDiscordMember(src)` returns the whole member profile, including the date they joined and whether they boost the server.
-- **Role resolution.** A role can be given as an ID, a configured alias or an exact role name. Duplicate role names resolve deterministically: the role highest in the hierarchy wins.
-- **Member changes**: set the nickname, add, remove or replace roles, and move or disconnect from voice. Each one can carry an audit-log reason. Each returns `true` or `false`.
-- **Multiguild.** You can address extra guilds by name. `GetDiscordRoles(src)` can merge roles from every configured guild.
-- **A built-in HTTP client.** It uses Discord API v10 and has a per-request timeout. It tracks per-route and global rate limits from Discord's headers and from `retry_after`, and retries 429, 5xx and network errors a bounded number of times. Callers yield (`Citizen.Await`); nothing busy-waits.
-- **Caching.**
-  - Member, user, guild and role-list data have TTL caches. A "not a member" result is cached too, but outages are not.
-  - Concurrent identical lookups share one request.
-  - The caches are swept every minute.
-- **ACE permission sync** (optional). This replaces DiscordAcePerms.
-  - It grants mapped groups to `identifier.discord:<id>` when a player connects, on `/refreshPerms`, and **live while they play**: a background refresh re-checks online players every few minutes, so role changes in Discord apply without reconnecting.
-  - It revokes groups the player no longer qualifies for. The original only ever added groups.
-  - It never revokes anything because of a transient Discord failure.
-  - It revokes grants when the last session for that Discord ID leaves, on a periodic sweep of abandoned connections, and when the resource stops.
-- **"Join our Discord" card** (optional). Players who aren't in the guild see a card with a Play button.
-- **Welcome splash card** (optional). It shows while players connect.
-- **Permission log channel** (optional). Every in-game permission change (a role added or removed in Discord, a `/refreshPerms`) is posted to a Discord channel through a webhook, naming the player and the groups granted or revoked.
-- **`shepherd check`** health check. It tests, in one go: the bot token, access to each guild, the bot's permissions and role position, the log webhook, the `add_ace` lines, and (when shepherd-queue runs) the queue's webhooks, database and settings.
-- **`shepherd reload`** reloads `config.lua` without restarting the resource, and tells you which changes still need a restart.
-- **Discord status.** `GetDiscordStatus()` tells other scripts whether Discord is answering; shepherd-queue uses it to alert staff during an outage.
-- **Role-change event.** `shepherd-discord:rolesChanged` tells your other scripts when a player's Discord roles change, with the roles added and removed. shepherd-queue uses it to remove players given a blocked role and to keep its department counts current.
-- **`discordinfo <id>`** staff command. Shows a player's Discord account, nickname, join date, boost status, roles and current ACE groups, read fresh from Discord. Handy when someone says their permissions are wrong.
-- **Translations.** Player-facing text comes in English, German, French and Spanish, and you can add your own language.
-- **Update notice** (optional, on by default). At start it asks GitHub once whether a newer release exists and logs a line if so.
-- **Server only.** The manifest declares `server_only 'yes'`. There is no client script and no net event, so nothing can be spoofed from a client.
+- **Discord lookups**: roles, nickname, username and avatar of a player; name, icon, member counts and roles of a guild.
+- **Role checks** by ID, alias or exact name, across one or several guilds.
+- **Member changes**: nickname, roles and voice channel, with an audit-log reason.
+- **Role to ACE group sync** (optional), live while players are online. Lost roles are revoked, and a Discord outage never revokes anything.
+- **[Temporary roles](#temporary-roles)** that expire, also across restarts.
+- **[Ban role](#ban-role)** (optional) for players banned with txAdmin or another ban script.
+- **Cards** (optional): "Join our Discord" for players who aren't in the guild, and a welcome splash.
+- **Permission log** (optional) to a Discord channel.
+- **Staff commands**: `shepherd check`, `shepherd reload`, `temprole` and `discordinfo`.
+- **For other scripts**: the `shepherd-discord:rolesChanged` event and the `GetDiscordStatus()` export.
+- **HTTP client** with caching, rate-limit handling, timeouts and bounded retries.
+- **Translations**: English, German, French and Spanish.
+- **Server only**: no client script and no net events.
 
 ## Requirements and supported versions
 
-- **FXServer**: a current FiveM server artifact. These resources use `fx_version 'cerulean'` (the current FXv2 version per the FiveM manifest docs) and the Lua 5.4 runtime. Lua 5.4 is the only Lua runtime on current FXServer, so `lua54 'yes'` is not needed. They rely on `exports(name, fn)`, `server_only`, deferrals and the server events `playerConnecting`, `playerJoining`, `playerDropped` and `onResourceStop`. They have been tested on a live FXServer. See [Testing](#testing) to check your own setup. No exact minimum artifact number has been verified.
+- **FXServer**: a current FiveM server artifact. These resources use `fx_version 'cerulean'` (the current FXv2 version per the FiveM manifest docs) and the Lua 5.4 runtime. Lua 5.4 is the only Lua runtime on current FXServer, so `lua54 'yes'` is not needed. They rely on `exports(name, fn)`, deferrals and the server events `playerConnecting`, `playerJoining`, `playerDropped` and `onResourceStop`. They have been tested on a live FXServer. See [Testing](#testing) to check your own setup. No exact minimum artifact number has been verified.
 - **Discord**: REST API **v10**.
-- **Dependencies**: none. Players need the Discord desktop app running when they start FiveM, so that FiveM provides a `discord:` identifier.
+- **[ox_lib](https://github.com/overextended/ox_lib)**: shows the in-game messages. Without it everything else works, but players see no notifications.
+- **Players** need the Discord desktop app running when they start FiveM, so that FiveM provides a `discord:` identifier.
 
 ## Installation
 
@@ -67,7 +55,7 @@ This is a remake of [Badger_Discord_API](https://github.com/JaredScar/Badger_Dis
    add_ace resource.shepherd-discord command.remove_principal allow
    ```
 
-   To post permission changes to a Discord channel, create a webhook for that channel (Channel settings → Integrations → Webhooks), set `AcePerms.LogWebhook.Enabled = true`, and add its URL. Keep it secret, like the token:
+   To post permission changes to a Discord channel, create a webhook for that channel (Channel settings > Integrations > Webhooks), set `AcePerms.LogWebhook.Enabled = true`, and add its URL. Keep it secret, like the token:
 
    ```cfg
    set shepherd_discord_log_webhook "https://discord.com/api/webhooks/<id>/<token>"
@@ -77,6 +65,7 @@ This is a remake of [Badger_Discord_API](https://github.com/JaredScar/Badger_Dis
    ```cfg
    add_ace group.admin command.discordinfo allow
    add_ace group.admin command.shepherd allow
+   add_ace group.admin command.temprole allow
    ```
 6. Edit `config.lua`. At minimum, set `GuildId`.
 7. Start the server and run `shepherd check` in the console. It tells you what is still missing.
@@ -89,7 +78,7 @@ This is a remake of [Badger_Discord_API](https://github.com/JaredScar/Badger_Dis
    - `AddRole`, `RemoveRole` and `SetRoles` need **Manage Roles**. The bot's highest role must be above every role it assigns, and above the member it edits.
    - `SetNickname` needs **Manage Nicknames**, and the bot's role must be above the member's. Nobody can change the server owner's nickname.
    - `ChangeDiscordVoice` needs **Move Members**, and the bot must be able to connect to the target channel.
-3. Turn on Developer Mode in Discord (User Settings → Advanced) so you can **Copy ID** on servers, roles and channels.
+3. Turn on Developer Mode in Discord (User Settings > Advanced) so you can **Copy ID** on servers, roles and channels.
 4. Privileged gateway intents should not be needed: this resource makes only single-member REST lookups and never connects to the gateway. This has not been verified against a live bot, though. If member lookups fail with HTTP 403 while the guild lookup at startup succeeds, enable **Server Members Intent** on the bot page.
 
 On startup the console prints `connected to guild <name> (<id>)` for every configured guild.
@@ -114,12 +103,14 @@ Everything is in `config.lua`. The resource validates it when it starts:
 | `AdminCommand.Enabled` / `.Name` | `true`, `'shepherd'` | Staff command for `check` and `reload`. Restricted: grant `command.<Name>` with `add_ace`. |
 | `RoleWatch.Enabled` / `.IntervalSeconds` | `false`, `300` | Re-read online players' roles on a timer so `rolesChanged` fires without ACE sync. Not needed when `AcePerms.AutoRefresh` runs, which already does this. Minimum 60. |
 | `InfoCommand.Enabled` / `.Name` | `true`, `'discordinfo'` | Staff lookup command. Restricted: grant `command.<Name>` with `add_ace`. |
+| `TempRoles.Enabled` / `.Command` / `.MaxDays` / `.Roles` | `true`, `'temprole'`, `365`, `{}` | Roles that expire. Staff in game can only give the roles listed in `Roles`. See [Temporary roles](#temporary-roles). |
+| `BanRole.Enabled` / `.Role` / `.TemporaryRole` | `false`, `'Banned'`, `''` | Give players banned with txAdmin a Discord role, and optionally another one for bans with an end date. See [Ban role](#ban-role). |
 | `Cache.MemberSeconds` / `UserSeconds` / `GuildSeconds` / `RoleListSeconds` | 60 / 300 / 60 / 300 | Cache lifetimes. `0` disables that cache. |
 | `Http.TimeoutSeconds` | `10` | Per-request timeout. |
 | `Http.MaxRetries` | `2` | Retries for 429, 5xx and network errors. |
 | `Http.MaxRateLimitWaitSeconds` | `10` | If Discord asks for a longer wait, fail fast instead of blocking the caller. |
-| `Splash.*` | disabled | Welcome card: `Enabled`, `Seconds` (1–12), `HeaderImage`, `Title`, `Heading`, `Subheading`, `DiscordLink`, `WebsiteLink`. |
-| `AcePerms.Enabled` | `false` | Turn on role → group sync. |
+| `Splash.*` | disabled | Welcome card: `Enabled`, `Seconds` (1 to 12), `HeaderImage`, `Title`, `Heading`, `Subheading`, `DiscordLink`, `WebsiteLink`. |
+| `AcePerms.Enabled` | `false` | Turn on role to group sync. |
 | `AcePerms.Mappings` | `{}` | `{ role = 'roleId' or 'Alias' or 'Role Name', group = 'group.x' }`. The original tuple form `{ roleId, 'group.x' }` is also accepted. |
 | `AcePerms.LogChanges` | `true` | Print every grant and revoke. |
 | `AcePerms.SyncOnConnect` | `true` | Sync during `playerConnecting`. |
@@ -167,6 +158,10 @@ The optional `guild` argument is a name from `Config.Guilds` or a configured gui
 | `SetNickname(src, nickname?, reason?, guild?)` | `boolean`. `nil` or `''` resets the nickname. Maximum 32 characters. |
 | `AddRole(src, role, reason?, guild?)` / `RemoveRole(...)` | `boolean`. `role` may be an ID, alias or name. |
 | `SetRoles(src, roles, reason?, guild?)` | `boolean`. Replaces all roles. All-or-nothing: an unknown role aborts the whole call. |
+| `AddTempRole(target, role, hours, reason?, guild?)` | `true, endsAt` (unix time) or `false, reason`. `target` is a server ID or a Discord ID. Calling it again changes the end time. |
+| `RemoveTempRole(target, role, guild?)` | `true`, or `false, reason`. Only removes roles given with `AddTempRole` or the command. |
+| `GetTempRoles(target?)` | List of `{ discordId, guildId, roleId, role, expires, by, reason }`, soonest first. |
+| `SetBanRole(target, banId, expires?, reason?)` / `ClearBanRole(target, banId)` | `boolean`. For ban scripts other than txAdmin. `expires` is a unix time, `nil` for permanent. |
 | `ChangeDiscordVoice(src, channelId?, reason?, guild?)` | `boolean`. `nil` disconnects the member from voice. |
 | `RefreshPermissions(src)` | Re-syncs one online player's groups now. Returns `true` on success, `false` if ACE sync is off, the player is unknown, or Discord is unreachable. |
 | `GetDiscordStatus()` | `{ ok = true }`, or `{ ok = false, reason, downSeconds }` while Discord isn't answering. `reason` is `unavailable` (network, timeout or Discord 5xx), `unauthorized` (wrong or reset token) or `not_configured`. Doesn't yield. |
@@ -177,6 +172,7 @@ Commands:
 
 - `/refreshPerms`, when ACE sync is enabled; the name is configurable. A player refreshes their own groups, subject to the cooldown. From the server console, use `refreshPerms <serverId>`.
 - `shepherd check` and `shepherd reload`, restricted; the name is configurable. See [Health check and reload](#health-check-and-reload).
+- `temprole add|remove|list`, restricted; the name is configurable. See [Temporary roles](#temporary-roles).
 - `discordinfo <serverId>`, restricted; the name is configurable. Prints, for example:
 
   ```
@@ -282,6 +278,41 @@ Cost: one Discord request per online player per interval. At 300 seconds that's 
 
 Instant push updates would need a permanent Discord gateway (websocket) connection, which the FiveM Lua runtime doesn't provide, so polling is used.
 
+## Temporary roles
+
+```
+temprole add 12 VIP 7d Won the event
+temprole add 111111111111111111 "Event Host" 12h
+temprole remove 12 VIP
+temprole list
+```
+
+The time is minutes, hours, days or weeks (`30m`, `12h`, `7d`, `2w`). The role goes within about 15 seconds of its end. That survives restarts, and if Discord can't be reached it keeps trying.
+
+- In game, staff can only give roles listed in `TempRoles.Roles`. The console and other resources can give any role the bot can manage.
+- A role the member already has is refused, so a permanent role is never removed by accident.
+- Turning `TempRoles` off stops new ones; roles already given still expire.
+
+## Ban role
+
+With `BanRole.Enabled = true`, a player banned with txAdmin gets the role `BanRole.Role`, and loses it when the last ban ends or is revoked.
+
+To tell permanent and timed bans apart, also set `TemporaryRole`:
+
+```lua
+BanRole = {
+    Enabled = true,
+    Role = 'GameBanned', -- permanent bans
+    TemporaryRole = 'GameSuspended', -- bans with an end date
+},
+```
+
+- A player with both kinds of ban has both roles, and each goes when its own bans are over. Without `TemporaryRole`, every ban gives `Role`.
+- Bans made before you set `TemporaryRole` keep the role they gave.
+- It works for bans that include a `discord:` identifier, also when the player is offline. txAdmin only reports bans made while the server runs.
+- Only roles this resource gave are removed. If someone already had the role by hand, it stays.
+- Discord drops roles when someone leaves the server, so a banned player who leaves and rejoins doesn't have it any more. The txAdmin ban isn't affected.
+
 ## Languages
 
 Player-facing text lives in `locales/`: English (`en`), German (`de`), French (`fr`) and Spanish (`es`). Pick one with `Locale` in `config.lua`. An unknown code falls back to English, with a warning in the console. Console logs and staff command output stay in English.
@@ -300,7 +331,7 @@ Any key you leave out falls back to English.
 ## Security notes
 
 - The log webhook URL is a secret too. It is read only from the `shepherd_discord_log_webhook` convar, must be a `discord.com` webhook URL, and is scrubbed from logs. Posts mention the player (`<@id>`) without pinging anyone.
-- `discordinfo` and `shepherd` are registered as restricted, so only principals you grant `command.discordinfo` / `command.shepherd` can use them. The health check never prints the token or webhook URLs.
+- `discordinfo`, `shepherd` and `temprole` are registered as restricted, so only principals you grant `command.<name>` can use them. The health check never prints the token or webhook URLs.
 - `rolesChanged` handlers run in a protected call, so an error in another resource's handler can't break the sync.
 - The bot token is read only from the `shepherd_discord_token` convar.
   - It is never written to `config.lua`. A token found in `config.lua` is ignored, with a warning.
@@ -362,16 +393,16 @@ To check your setup on your own server:
 | `GetGuildIcon`, `GetGuildName`, `GetGuildDescription`, `GetGuildMemberCount`, `GetGuildOnlineMemberCount`, `GetGuildRoleList` | same | Icon URLs now use the requested guild's ID instead of always the primary guild. |
 | `GetGuildSplash` | same | Fixed: it built the URL from the *icon* hash. It now uses the splash hash, and returns `nil` when there is no splash. |
 | `SetNickname`, `SetRoles`, `AddRole`, `RemoveRole`, `ChangeDiscordVoice` | same | Return `boolean`. Accept an optional 4th `guild` argument. Roles may be names or aliases. `AddRole`/`RemoveRole` use Discord's single-role endpoints instead of read-modify-write, which also fixes roles from other guilds being written into the primary guild in multiguild setups. |
-| `ClearCache`, `ResetCaches` | same | — |
+| `ClearCache`, `ResetCaches` | same | No change. |
 | `GetDiscordEmail`, `IsDiscordEmailVerified` | **removed** | Discord only returns `email`/`verified` with a user's OAuth2 `email` scope, never to a bot token. These could not return real data. |
-| — | `GetDiscordRolesResult` | New. Tells "not in guild" apart from "Discord unavailable"; shepherd-queue uses it. |
-| Unknown `guild` name | — | Now returns `nil` instead of silently using the primary guild. |
+| (none) | `GetDiscordRolesResult` | New. Tells "not in guild" apart from "Discord unavailable"; shepherd-queue uses it. |
+| Unknown `guild` name | same | Now returns `nil` instead of silently using the primary guild. |
 
 ### Events and commands
 
 | Old | New |
 | --- | --- |
-| `Badger_Discord_API:PlayerLoaded` (client → server) | **Removed**, along with the client script. It only printed credit and advertising chat messages. |
+| `Badger_Discord_API:PlayerLoaded` (client to server) | **Removed**, along with the client script. It only printed credit and advertising chat messages. |
 | `/refreshPerms` | Same default name (configurable). The console form `refreshPerms <id>` is new. Lost roles are now revoked. |
 | `vMenu:RequestPermissions` triggered after sync | Still triggered by default; configurable via `AcePerms.AfterSyncEvents`. |
 

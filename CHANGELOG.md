@@ -2,10 +2,21 @@
 
 All notable changes to shepherd-discord. Versions follow [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.5.0
+
+### Added
+- Temporary roles that expire, also across restarts: the `temprole` command and the `AddTempRole`, `RemoveTempRole` and `GetTempRoles` exports.
+- `BanRole`: players banned with txAdmin get a Discord role until the ban ends or is revoked. `BanRole.TemporaryRole` sets another role for bans with an end date. `SetBanRole` and `ClearBanRole` do the same for other ban scripts.
+
+### Changed
+- Permission log posts that pile up go out together, up to 10 per message, and are sent again after a rate limit or a Discord outage.
+- The sweep for abandoned grants reads each online player's identifiers once a minute at most, instead of once per tracked player.
+
+## 1.4.0
 
 ### Changed
 - In-game messages are ox_lib notifications in the top right corner instead of chat messages. Command output with several lines comes as one notification. Players need ox_lib running to see them.
+- The license includes the Commons Clause.
 
 ## 1.3.0
 

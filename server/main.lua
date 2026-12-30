@@ -220,7 +220,6 @@ end
 if configured and settings.ace.enabled then
     local CONNECT_GRACE_MS = 10 * 60 * 1000 -- covers time spent in the queue
 
-    -- Join/leave grants happen every session; by default only in-game changes are posted.
     local JOIN_LEAVE =
         { playerConnecting = true, playerJoining = true, playerDropped = true, sweep = true, resourceStop = true }
     local logChange
@@ -343,6 +342,42 @@ if not (configured and settings.ace.enabled) then
     end)
 end
 
+if configured then
+    local timed = Shepherd.TimedRoles.new({
+        api = api,
+        logger = logger,
+        runtime = {
+            json = json,
+            now = os.time,
+            kvpGet = GetResourceKvpString,
+            kvpSet = SetResourceKvp,
+            onChanged = function(discordId)
+                CreateThread(function()
+                    for _, player in ipairs(GetPlayers()) do
+                        if Util.discordIdOf(player) == discordId then
+                            if Shepherd.ace then
+                                Shepherd.ace:sync(Util.playerSource(player), 'timedRole')
+                            else
+                                api:rolesResult(player)
+                            end
+                        end
+                    end
+                end)
+            end,
+        },
+    })
+    Shepherd.RoleCommands.install({ settings = settings, api = api, timed = timed, logger = logger })
+else
+    for _, name in ipairs({ 'AddTempRole', 'RemoveTempRole', 'SetBanRole', 'ClearBanRole' }) do
+        exports(name, function()
+            return false, 'not_configured'
+        end)
+    end
+    exports('GetTempRoles', function()
+        return {}
+    end)
+end
+
 local function onInfoCommand(args, reply)
     local target = Util.playerSource(args[1])
     if not target or not GetPlayerName(target) then
@@ -401,7 +436,6 @@ if configured and settings.info.enabled then
     end, true)
 end
 
--- Keeps GetDiscordStatus current: re-checks every 30 s while Discord is down, and once a minute when idle.
 if configured then
     CreateThread(function()
         while true do
@@ -437,7 +471,7 @@ if configured and settings.roleWatch.enabled and not (settings.ace.enabled and s
     end)
 end
 
--- Settings that are read once at start; changing them needs a resource restart.
+-- Read once at start; changing them needs a resource restart.
 local RESTART_ONLY = {
     'splash',
     'ace.enabled',
@@ -452,6 +486,9 @@ local RESTART_ONLY = {
     'command.enabled',
     'command.name',
     'roleWatch',
+    'tempRoles.enabled',
+    'tempRoles.command',
+    'banRole.enabled',
 }
 
 local function settingAt(root, path)
@@ -533,6 +570,13 @@ local function httpGet(url)
 end
 
 local function runHealthCheck()
+    local staffCommands = { settings.command.name }
+    if settings.info.enabled then
+        staffCommands[#staffCommands + 1] = settings.info.name
+    end
+    if settings.tempRoles.enabled then
+        staffCommands[#staffCommands + 1] = settings.tempRoles.command
+    end
     return Health.run({
         settings = settings,
         http = Http.new({
@@ -548,10 +592,7 @@ local function runHealthCheck()
         resource = RESOURCE,
         hasToken = token ~= '',
         localeKnown = locale.known,
-        staffCommands = {
-            settings.command.name,
-            settings.info.enabled and settings.info.name or nil,
-        },
+        staffCommands = staffCommands,
         rt = {
             isAceAllowed = IsPrincipalAceAllowed,
             getConvar = GetConvar,
@@ -578,11 +619,10 @@ local function onAdminCommand(src, args, reply, send)
     local action = tostring(args[1] or ''):lower()
     if action == 'check' then
         reply('running health check...')
-        send() -- the check takes a while
+        send()
         local counts = { ok = 0, warn = 0, fail = 0 }
         for _, line in ipairs(runHealthCheck()) do
             counts[line.level] = (counts[line.level] or 0) + 1
-            -- Passed checks would fill a player's screen, so they only get the count
             if src == 0 or line.level ~= 'ok' then
                 reply((LEVEL_STYLE[line.level] or '') .. line.text)
             end

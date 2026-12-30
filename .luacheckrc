@@ -10,6 +10,7 @@ local fivem = {
     'AddEventHandler', 'RegisterCommand', 'ExecuteCommand', 'TriggerEvent', 'TriggerClientEvent',
     'GetResourceState', 'StopResource', 'StartResource', 'PerformHttpRequest', 'SetHttpHandler',
     'GetResourceKvpString', 'SetResourceKvp', 'LoadResourceFile', 'IsPrincipalAceAllowed',
+    'GetInvokingResource',
 }
 
 files['config.lua'] = { globals = { 'Config' } }

@@ -3,7 +3,7 @@ game 'gta5'
 
 name 'shepherd-discord'
 description 'Discord REST API helpers and Discord-role based ACE permissions for FiveM servers'
-version '1.4.0'
+version '1.5.0'
 author '10Shepherd'
 repository 'https://github.com/10Shepherd/shepherd-discord'
 
@@ -22,6 +22,8 @@ server_scripts {
     'server/api.lua',
     'server/cards.lua',
     'server/logwebhook.lua',
+    'server/timedroles.lua',
+    'server/rolecommands.lua',
     'server/health.lua',
     'server/aceperms.lua',
     'server/main.lua',

@@ -97,7 +97,7 @@ function Util.truncate(text, maxChars)
     return cut and text:sub(1, cut - 1) or text
 end
 
--- Player names are user-controlled: strip colour codes and control characters before logging.
+-- Strips colour codes and control characters.
 function Util.safeName(name)
     local text = tostring(name):gsub('%^%d', ''):gsub('%c', ' ')
     return Util.truncate(text, 64)
@@ -130,7 +130,7 @@ function Util.deepEqual(a, b)
     return true
 end
 
--- Replace dst's contents with src's while keeping dst's nested map tables, so modules holding them see the change.
+-- Keeps dst's nested tables, so modules holding them see the change.
 function Util.replaceInto(dst, src)
     for key in pairs(dst) do
         if src[key] == nil then
@@ -207,11 +207,10 @@ function Util.newLogger(prefix, debugEnabled)
     return logger
 end
 
--- Shows an ox_lib notification in the top right corner of the player's screen.
 function Util.notify(src, title, message)
     message = tostring(message):gsub('%^%d', '')
     local duration = math.min(20000, math.max(5000, #message * 60))
-    -- ox_lib renders markdown, and messages can hold player names: escape it, but keep line breaks
+    -- ox_lib renders markdown, so escape it but keep line breaks
     message = message:gsub('[\\`*_~<>%[%]!#|&]', '\\%0'):gsub('\n', '  \n')
     TriggerClientEvent('ox_lib:notify', src, {
         title = title,
@@ -224,8 +223,7 @@ end
 
 local MAX_NOTIFY_LINES = 20
 
--- For command output. The console gets every line at once; a player gets them together in one notification
--- when send() is called. Returns reply, send.
+-- The console gets each line at once, a player gets one notification on send(). Returns reply, send.
 function Util.replier(src, title)
     if src == 0 then
         return print, function() end

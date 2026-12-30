@@ -3,7 +3,7 @@ Shepherd = Shepherd or {}
 local Util = Shepherd.Util
 local ConfigCheck = {}
 
--- Group names end up in console commands, so keep the charset strict.
+-- These end up in console commands, so keep the charset strict.
 local GROUP_PATTERN = '^[A-Za-z0-9_.%-]+$'
 
 local function number(value, default, min, max)
@@ -218,6 +218,29 @@ function ConfigCheck.normalize(raw)
         enabled = bool(roleWatch.Enabled, false),
         intervalMs = number(roleWatch.IntervalSeconds, 300, 60, 86400) * 1000,
     }
+    local tempRoles = type(raw.TempRoles) == 'table' and raw.TempRoles or {}
+    local banRole = type(raw.BanRole) == 'table' and raw.BanRole or {}
+    settings.tempRoles = {
+        enabled = bool(tempRoles.Enabled, true),
+        command = str(tempRoles.Command, 'temprole'),
+        maxDays = number(tempRoles.MaxDays, 365, 1, 3650),
+        roles = stringList(tempRoles.Roles),
+    }
+    if not settings.tempRoles.command:match('^[A-Za-z0-9_%-]+$') then
+        errors[#errors + 1] = 'TempRoles.Command may only contain letters, digits, _ and -'
+    end
+    settings.banRole = {
+        enabled = bool(banRole.Enabled, false),
+        role = str(banRole.Role, ''),
+        temporaryRole = str(banRole.TemporaryRole, ''),
+    }
+    if settings.banRole.temporaryRole == settings.banRole.role then
+        settings.banRole.temporaryRole = ''
+    end
+    if settings.banRole.enabled and settings.banRole.role == '' then
+        settings.banRole.enabled = false
+        warnings[#warnings + 1] = 'BanRole is enabled but BanRole.Role is not set, so it stays off'
+    end
     settings.info = {
         enabled = bool(info.Enabled, true),
         name = str(info.Name, 'discordinfo'),

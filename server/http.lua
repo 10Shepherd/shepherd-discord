@@ -41,14 +41,12 @@ function Http.new(opts)
         rt = opts.runtime,
         routeResetAt = {},
         globalResetAt = 0,
-        downSince = nil, -- clock time Discord stopped answering, or nil while it works
+        downSince = nil, -- clock time Discord stopped answering
         downReason = nil,
         lastActivity = 0,
     }, Http)
 end
 
--- Whether Discord is reachable, judged from the last request that got an answer or failed for good.
--- 'unauthorized' (bad token) and 'unavailable' (network errors, timeouts, 5xx) count as down; any other answer means up.
 function Http:noteOutcome(status)
     self.lastActivity = self.rt.clock()
     local reason
@@ -176,7 +174,6 @@ function Http:sendOnce(method, path, body, reason)
     return result
 end
 
--- opts.quiet: don't log failures (used by the background reachability check).
 function Http:request(method, path, body, auditReason, opts)
     if not self.token or self.token == '' then
         return { ok = false, status = 0, reason = 'not_configured' }
@@ -215,7 +212,7 @@ function Http:request(method, path, body, auditReason, opts)
         elseif status == 0 or status >= 500 then
             retryDelay = 250 * (1 << attempt)
         else
-            break -- other 4xx: retrying won't help
+            break -- retrying won't help
         end
 
         if attempt < self.maxRetries and retryDelay then

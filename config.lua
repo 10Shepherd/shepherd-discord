@@ -36,6 +36,26 @@ Config = {
         Name = 'discordinfo',
     },
 
+    -- Roles that expire. The bot needs Manage Roles and a higher role.
+    -- Restricted: add_ace group.admin command.temprole allow
+    -- Usage: temprole add <server id | discord id> <role> <30m | 12h | 7d | 2w> [reason] | temprole remove ... | temprole list
+    TempRoles = {
+        Enabled = true,
+        Command = 'temprole',
+        MaxDays = 365,
+        -- Roles staff may give in game: ID, alias or exact name
+        Roles = {
+            -- 'VIP',
+        },
+    },
+
+    -- Role for players banned with txAdmin, removed when the ban ends
+    BanRole = {
+        Enabled = false,
+        Role = 'Banned', -- ID, alias or exact name
+        TemporaryRole = '', -- for bans with an end date; '' = Role
+    },
+
     Cache = {
         MemberSeconds = 60,
         UserSeconds = 300,

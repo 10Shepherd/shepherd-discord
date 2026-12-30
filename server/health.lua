@@ -2,7 +2,6 @@ Shepherd = Shepherd or {}
 
 local Util = Shepherd.Util
 
--- `shepherd check`: verifies the setup against Discord and the server ACL in one go.
 local Health = {}
 
 local PERMISSION = {
@@ -20,7 +19,6 @@ function Health.newReport()
     return report
 end
 
--- Effective guild permissions and highest role of a member, from the guild's role list.
 function Health.memberStanding(roles, memberRoleIds, guildId)
     local byId = {}
     for _, role in ipairs(roles) do
@@ -176,6 +174,21 @@ function Health.run(ctx)
         end
         if settings.ace.logWebhook.enabled then
             Health.checkWebhook(ctx, report, 'permission log', 'shepherd_discord_log_webhook')
+        end
+    end
+
+    if botId then
+        local roles = settings.tempRoles.enabled and Util.copyArray(settings.tempRoles.roles) or {}
+        if settings.banRole.enabled then
+            roles[#roles + 1] = settings.banRole.role
+            if settings.banRole.temporaryRole ~= '' then
+                roles[#roles + 1] = settings.banRole.temporaryRole
+            end
+        end
+        for _, role in ipairs(roles) do
+            if not ctx.api:FetchRoleID(role) then
+                report.add('warn', ('TempRoles/BanRole: role %q was not found in the guild'):format(role))
+            end
         end
     end
 

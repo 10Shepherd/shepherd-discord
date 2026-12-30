@@ -8,7 +8,7 @@ Api.__index = Api
 
 local CDN = 'https://cdn.discordapp.com/'
 
--- Only stable failures are cached; outages are not.
+-- Outages are never cached.
 local CACHEABLE_ERRORS = { not_member = true, not_found = true }
 local UNKNOWN_MEMBER = 10007
 
@@ -113,8 +113,6 @@ function Api:fetchMember(discordId, guildId)
     end)
 end
 
--- Compares freshly fetched roles with the last ones seen and reports the difference.
--- The first sighting of a member is not a change.
 function Api:noticeRoles(guildId, discordId, roleIds)
     local key = guildId .. ':' .. discordId
     local current = {}
@@ -265,7 +263,7 @@ function Api:rolesResult(src, guild)
         end
     end
     if anyMember then
-        -- partial: a guild could not be read, so its roles may be missing.
+        -- partial: a guild could not be read, so roles may be missing.
         return { ok = true, roles = merged, discordId = discordId, partial = firstError ~= nil or nil }
     end
     return { ok = false, reason = firstError or 'not_member', discordId = discordId }
@@ -483,6 +481,13 @@ function Api:SetNickname(src, nickname, reason, guild)
     return self:afterWrite(res, discordId, guildId)
 end
 
+function Api:writeRole(method, discordId, guildId, roleId, reason)
+    local path = ('guilds/%s/members/%s/roles/%s'):format(guildId, discordId, roleId)
+    local res = self.http:request(method, path, nil, reason)
+    self:afterWrite(res, discordId, guildId)
+    return res
+end
+
 function Api:changeRole(method, src, role, reason, guild)
     local discordId, guildId = self:memberTarget(src, guild)
     if not discordId then
@@ -493,8 +498,7 @@ function Api:changeRole(method, src, role, reason, guild)
         self.logger.warn(('unknown role %q'):format(tostring(role)))
         return false
     end
-    local path = ('guilds/%s/members/%s/roles/%s'):format(guildId, discordId, roleId)
-    return self:afterWrite(self.http:request(method, path, nil, reason), discordId, guildId)
+    return self:writeRole(method, discordId, guildId, roleId, reason).ok == true
 end
 
 function Api:AddRole(src, role, reason, guild)

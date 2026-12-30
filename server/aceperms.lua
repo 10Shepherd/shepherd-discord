@@ -184,8 +184,7 @@ function AcePerms:sync(src, context)
         return false, result.reason
     end)
 
-    -- Background refreshes only notify when groups actually changed.
-    -- During playerConnecting the source is a temporary ID; playerJoining syncs again.
+    -- The source is temporary while connecting; playerJoining syncs again.
     local background = context == 'autoRefresh'
     if context ~= 'playerConnecting' and (changed or (ok and not background)) then
         for _, eventName in ipairs(self.settings.afterSyncEvents) do
@@ -223,7 +222,7 @@ function AcePerms:isOnline(discordId, excludeSrc)
     return false
 end
 
--- Grants made while connecting can be swept during a long queue wait, so check again on join.
+-- Grants made while connecting can be swept during a long queue wait.
 function AcePerms:onPlayerJoining(src)
     local discordId = Util.discordIdOf(src)
     if not discordId then
@@ -244,11 +243,26 @@ function AcePerms:onPlayerDropped(src)
     end
 end
 
+function AcePerms:onlineDiscordIds()
+    local online = {}
+    for _, player in ipairs(self.rt.getPlayers()) do
+        local discordId = Util.discordIdOf(player)
+        if discordId then
+            online[discordId] = true
+        end
+    end
+    return online
+end
+
 function AcePerms:sweep(graceMs)
     local now = self.rt.clock()
+    local online
     for discordId, entry in pairs(self.tracked) do
-        if not self.busy[discordId] and now - entry.touchedAt >= graceMs and not self:isOnline(discordId) then
-            self:revoke(discordId, 'sweep')
+        if not self.busy[discordId] and now - entry.touchedAt >= graceMs then
+            online = online or self:onlineDiscordIds()
+            if not online[discordId] then
+                self:revoke(discordId, 'sweep')
+            end
         end
     end
     self.reminded:sweep()
