@@ -100,7 +100,7 @@ function ConfigCheck.normalize(raw)
         locale = type(raw.Locale) == 'string' and raw.Locale ~= '' and raw.Locale or 'en',
         multiguild = bool(raw.Multiguild, false),
         guilds = {},
-        guildIds = {}, -- primary first
+        guildIds = {},
         roleAliases = {},
     }
 

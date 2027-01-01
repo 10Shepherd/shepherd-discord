@@ -41,7 +41,7 @@ function Http.new(opts)
         rt = opts.runtime,
         routeResetAt = {},
         globalResetAt = 0,
-        downSince = nil, -- clock time Discord stopped answering
+        downSince = nil,
         downReason = nil,
         lastActivity = 0,
     }, Http)
@@ -212,7 +212,7 @@ function Http:request(method, path, body, auditReason, opts)
         elseif status == 0 or status >= 500 then
             retryDelay = 250 * (1 << attempt)
         else
-            break -- retrying won't help
+            break
         end
 
         if attempt < self.maxRetries and retryDelay then

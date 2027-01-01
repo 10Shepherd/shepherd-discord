@@ -88,7 +88,6 @@ local function errorCode(response)
     return type(response.data) == 'table' and tonumber(response.data.code) or nil
 end
 
--- Returns true, or false and a reason.
 function TimedRoles:give(key, entry)
     if not entry.roleId then
         entry.roleId = self.api:FetchRoleID(entry.role, entry.guildId)

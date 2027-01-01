@@ -63,7 +63,6 @@ function LogWebhook:post(change)
     end
 end
 
--- Returns the HTTP status (0: none) and the seconds Discord asks to wait.
 function LogWebhook:send(embeds)
     local status, wait
     local body = ('{"username":%s,"allowed_mentions":{"parse":[]},"embeds":[%s]}'):format(
